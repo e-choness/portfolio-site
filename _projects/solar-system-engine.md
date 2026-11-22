@@ -22,7 +22,7 @@ store_label: "GitHub Pages"
 github_url: "https://github.com/e-choness/solar-system-engine"
 arcade: orrery
 featured: false
-order: 1
+order: 2
 ---
 ## **What is Solar System Engine**
 
