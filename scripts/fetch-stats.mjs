@@ -9,7 +9,10 @@
 // Without a token it does nothing and exits 0, so local builds and forks work.
 // If the API fails, it keeps the last good snapshot: STATS_FALLBACK_URL (the
 // workflow passes the live site's stats.json) is downloaded instead, so one bad
-// night never empties the Stats app. Either way it never fails the deploy.
+// night never empties the Stats app. Once that snapshot is more than
+// STALE_DAYS old it exits 1, so the step goes red instead of quietly serving
+// old numbers forever (the workflow's continue-on-error still deploys).
+// The Stats app fills the days after the snapshot from the live counter.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +23,11 @@ const fallbackUrl = process.env.STATS_FALLBACK_URL;
 // STATS_OUT redirects the output (the unit tests use it).
 const outFile = process.env.STATS_OUT || fileURLToPath(new URL('../assets/data/stats.json', import.meta.url));
 const inCI = Boolean(process.env.GITHUB_ACTIONS);
+const STALE_DAYS = 2;
 
 // GitHub Actions turns these into annotations on the run summary.
 const warn = (msg) => console.log(inCI ? `::warning title=Visit stats::${msg}` : `fetch-stats: ${msg}`);
+const fail = (msg) => console.log(inCI ? `::error title=Visit stats::${msg}` : `fetch-stats: ${msg}`);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,7 +45,11 @@ async function api(path, params = {}) {
       await sleep((wait + 0.25) * 1000);
       continue;
     }
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) {
+      const err = new Error(`${url.pathname}${url.search}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
+    }
     return res.json();
   }
 }
@@ -112,6 +121,17 @@ async function collect() {
   };
 }
 
+// After a failure, ask who the token belongs to, so the warning says whether
+// the token and site code still work (a 404 alone doesn't).
+async function diagnose() {
+  try {
+    await api('/me');
+    return `the token and site "${code}" still answer /api/v0/me, so the stats endpoint itself refused`;
+  } catch (err) {
+    return `token/site check failed too: ${err.message}`;
+  }
+}
+
 // The snapshot the live site serves now, or null.
 async function lastGood() {
   if (!fallbackUrl) return null;
@@ -143,11 +163,18 @@ try {
       `${stats.apps.length} app events → assets/data/stats.json`
   );
 } catch (err) {
+  const why = `GoatCounter API failed (${err.message}${err.status === 404 ? `; ${await diagnose()}` : ''})`;
   const previous = await lastGood();
   if (previous) {
     await save(previous);
-    warn(`GoatCounter API failed (${err.message}); redeploying the snapshot from ${previous.generatedAt}.`);
+    const age = (Date.now() - Date.parse(previous.generatedAt)) / 86400e3;
+    if (age > STALE_DAYS) {
+      fail(`${why}; redeploying the snapshot from ${previous.generatedAt}, ${Math.floor(age)} days old. Check the GOATCOUNTER_TOKEN secret and the site code.`);
+      process.exitCode = 1;
+    } else {
+      warn(`${why}; redeploying the snapshot from ${previous.generatedAt}.`);
+    }
   } else {
-    warn(`GoatCounter API failed (${err.message}) and there is no earlier snapshot; the Stats app will show live totals only.`);
+    warn(`${why} and there is no earlier snapshot; the Stats app will show live totals only.`);
   }
 }

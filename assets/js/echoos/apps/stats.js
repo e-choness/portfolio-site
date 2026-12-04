@@ -2,7 +2,7 @@
 // site itself. Totals come live from GoatCounter's counter where it answers,
 // the breakdowns from the nightly stats.json (both via stats-data.js); site
 // facts come from content.json and work even before any visits are counted.
-import { loadStats, loadVisits, fmt, ago, gameName } from '../stats-data.js';
+import { loadStats, loadVisits, loadDaily, fmt, ago, gameName } from '../stats-data.js';
 import { esc } from '../util.js';
 
 const dayLabel = (iso) =>
@@ -37,15 +37,17 @@ function rankRows(rows) {
     .join('')}</ol>`;
 }
 
-// Daily visits, last 30 days: one column per day. Past days in a muted accent,
-// the latest day in the full accent. Every column's full height is its hover
-// target; the chart is also keyboard-navigable (←/→) and has a table view.
+// Daily visits, the 30 days ending today: one column per day. Past days in a
+// muted accent, today in the full accent; a day with no data (count null) has
+// no column and says so in its tooltip and the table. Every column's full
+// height is its hover target; the chart is also keyboard-navigable (←/→) and
+// has a table view.
 function dailyChart(daily) {
   const n = daily.length;
   const slot = 20;
   const barW = 16; // ≤24px, leaving a 4px surface gap between columns
   const H = 90;
-  const max = Math.max(1, ...daily.map((d) => d.count));
+  const max = Math.max(1, ...daily.map((d) => d.count || 0));
   const cols = daily
     .map((d, i) => {
       const x = i * slot + (slot - barW) / 2;
@@ -58,9 +60,9 @@ function dailyChart(daily) {
       return `<g class="os-stats-colgroup" data-i="${i}">${bar}<rect class="os-stats-hit" x="${i * slot}" y="0" width="${slot}" height="${H}"/></g>`;
     })
     .join('');
-  const peak = daily.reduce((a, b) => (b.count > a.count ? b : a), daily[0]);
+  const peak = daily.reduce((a, b) => ((b.count || 0) > (a.count || 0) ? b : a), daily[0]);
   const table = daily
-    .map((d) => `<tr><td>${esc(dayLabel(d.day))}</td><td>${fmt(d.count)}</td></tr>`)
+    .map((d) => `<tr><td>${esc(dayLabel(d.day))}</td><td>${d.count == null ? 'no data' : fmt(d.count)}</td></tr>`)
     .join('');
   return `
     <div class="os-stats-chart" tabindex="0" role="img"
@@ -87,7 +89,9 @@ function wireChart(el, daily) {
     active = Math.max(0, Math.min(daily.length - 1, i));
     groups.forEach((g, j) => g.classList.toggle('is-active', j === active));
     const d = daily[active];
-    tip.textContent = `${dayLabel(d.day)} · ${fmt(d.count)} visit${d.count === 1 ? '' : 's'}`;
+    tip.textContent = d.count == null
+      ? `${dayLabel(d.day)} · no data yet`
+      : `${dayLabel(d.day)} · ${fmt(d.count)} visit${d.count === 1 ? '' : 's'}`;
     tip.hidden = false;
     const pct = ((active + 0.5) / daily.length) * 100;
     tip.style.left = `${Math.min(88, Math.max(12, pct))}%`;
@@ -117,13 +121,16 @@ export function renderStats(bodyEl, { content }) {
   const site = content.site || {};
   bodyEl.innerHTML = '<div class="os-stats"><div class="os-stats-top">echo-stats — loading…</div></div>';
 
-  Promise.all([loadStats(content), loadVisits(content)]).then(([stats, visits]) => {
+  Promise.all([loadStats(content), loadVisits(content)])
+    .then(([stats, visits]) => loadDaily(content, visits.allTime).then(({ daily, live }) => [stats, visits, daily, live]))
+    .then(([stats, visits, daily, live]) => {
     const wrap = document.createElement('div');
     wrap.className = 'os-stats';
     const parts = [];
     const tile = (n, label) => `<li><strong>${n != null ? fmt(n) : '—'}</strong><span>${label}</span></li>`;
 
-    parts.push(`<div class="os-stats-top">echo-stats — ${stats ? `breakdowns updated ${esc(ago(stats.generatedAt))}` : 'breakdowns pending'} · approximate, privacy-friendly</div>`);
+    const synced = stats ? `breakdowns updated ${esc(ago(stats.generatedAt))}` : 'breakdowns pending';
+    parts.push(`<div class="os-stats-top">echo-stats — ${synced}${live ? ' · recent days live' : ''} · approximate, privacy-friendly</div>`);
 
     parts.push(`<ul class="os-stats-tiles">
       ${tile(visits.last7, 'visits · 7 days')}
@@ -131,9 +138,8 @@ export function renderStats(bodyEl, { content }) {
       ${tile(visits.allTime, 'visits · all time')}
     </ul>`);
 
-    if (stats && Array.isArray(stats.daily) && stats.daily.length) {
-      parts.push(section('Visits · last 30 days', dailyChart(stats.daily)));
-    }
+    const charted = daily.some((d) => d.count != null);
+    if (charted) parts.push(section('Visits · last 30 days', dailyChart(daily)));
 
     if (stats) {
       const posts = (stats.top && stats.top.posts) || [];
@@ -179,6 +185,6 @@ export function renderStats(bodyEl, { content }) {
     wrap.innerHTML = parts.join('');
     bodyEl.innerHTML = '';
     bodyEl.appendChild(wrap);
-    wireChart(wrap, (stats && stats.daily) || []);
+    if (charted) wireChart(wrap, daily);
   });
 }

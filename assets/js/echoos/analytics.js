@@ -83,13 +83,23 @@ export async function liveCount(path, start = '') {
   return counts.get(key);
 }
 
-async function fetchCount(path, start) {
+// Whole-site visits from the start of `day` (YYYY-MM-DD, UTC) until now: what
+// the Stats chart uses for the days the nightly snapshot doesn't cover yet.
+// Unlike liveCount, a 404 here is a real zero (no visits since that day).
+export async function liveCountSince(day) {
+  if (!enabled || !(await trackerLoaded) || countsOff) return null;
+  const key = `TOTAL?${day}`;
+  if (!counts.has(key)) counts.set(key, fetchCount('TOTAL', day, 0));
+  return counts.get(key);
+}
+
+async function fetchCount(path, start, onNotFound = null) {
   const query = start ? `?start=${start}` : '';
   try {
     const res = await fetch(`https://${code}.goatcounter.com/counter/${encodeURIComponent(path)}.json${query}`);
     // 404 just means no recorded views for this path yet (new post, or hits
     // still being processed); anything else means the counter is off or down.
-    if (res.status === 404) return null;
+    if (res.status === 404) return onNotFound;
     if (!res.ok) { countsOff = true; return null; }
     const data = await res.json();
     const n = Number(String(data.count ?? '').replace(/[^\d]/g, ''));

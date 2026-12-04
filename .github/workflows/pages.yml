@@ -39,7 +39,9 @@ jobs:
       # Visit stats for the Stats app (assets/data/stats.json, git-ignored).
       # A GoatCounter outage or missing token must never block a deploy: the
       # script reports problems as warnings on the run and, if the API fails,
-      # redeploys the snapshot the live site already serves.
+      # redeploys the snapshot the live site already serves. Once that snapshot
+      # is over 2 days old the step fails (red, with an error annotation) while
+      # the deploy goes on; the Stats app fills newer days from the live counter.
       - name: Fetch visit stats
         continue-on-error: true
         env:

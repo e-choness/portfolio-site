@@ -40,11 +40,13 @@ async function run(plan, { token = 'secret', fallback } = {}) {
     GOATCOUNTER_TOKEN: token, STATS_FALLBACK_URL: fallback || '', GITHUB_ACTIONS: '',
   };
   try {
-    const { stdout } = await promisify(execFile)(
-      process.execPath, ['--import', pathToFileURL(fake).href, script, 'example'], { env });
+    // A non-zero exit is part of what's tested, so keep its output too.
+    const { stdout, code } = await promisify(execFile)(
+      process.execPath, ['--import', pathToFileURL(fake).href, script, 'example'], { env })
+      .then((r) => ({ ...r, code: 0 }), (e) => ({ stdout: e.stdout, code: e.code }));
     const stats = await readFile(out, 'utf8').then(JSON.parse, () => null);
     const requests = (await readFile(log, 'utf8')).split('\n').filter(Boolean);
-    return { stdout, stats, requests };
+    return { stdout, code, stats, requests };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -73,13 +75,30 @@ test('a rate-limited request waits and retries, then the snapshot is written', a
   assert.deepEqual(stats.countries, [{ name: 'Canada', count: 12 }]);
 });
 
-test('an API failure redeploys the last good snapshot', async () => {
-  const previous = { generatedAt: '2026-01-01T00:00:00.000Z', visits: { last7: 1, last30: 2, allTime: 3 } };
-  const { stats, stdout } = await run(
+test('an API failure redeploys a recent snapshot and exits 0', async () => {
+  const previous = { generatedAt: new Date(Date.now() - 3600e3).toISOString(), visits: { last7: 1, last30: 2, allTime: 3 } };
+  const { stats, stdout, code } = await run(
     [['/stats/total', 500, { error: 'down' }], ['live.example/stats.json', 200, previous]],
     { fallback: 'https://live.example/stats.json' });
+  assert.equal(code, 0);
   assert.deepEqual(stats, previous);
-  assert.match(stdout, /redeploying the snapshot from 2026-01-01/);
+  assert.match(stdout, /redeploying the snapshot from/);
+});
+
+test('redeploying a stale snapshot still writes it but exits 1', async () => {
+  const previous = { generatedAt: '2026-01-01T00:00:00.000Z', visits: { last7: 1, last30: 2, allTime: 3 } };
+  const { stats, stdout, code } = await run(
+    [['/stats/total', 500, { error: 'down' }], ['live.example/stats.json', 200, previous]],
+    { fallback: 'https://live.example/stats.json' });
+  assert.equal(code, 1);
+  assert.deepEqual(stats, previous);
+  assert.match(stdout, /redeploying the snapshot from 2026-01-01.*days old/);
+});
+
+test('a 404 reports the full request and whether the token still works', async () => {
+  const { stdout } = await run([['/stats/total', 404, { error: 'not found' }], ['/me', 200, { user: {} }]]);
+  assert.match(stdout, /\/api\/v0\/stats\/total\?start=.*HTTP 404/);
+  assert.match(stdout, /still answer \/api\/v0\/me/);
 });
 
 test('an API failure with no earlier snapshot writes nothing and still exits 0', async () => {
