@@ -19,22 +19,40 @@
 // box and the engine skips it. Mobile windows are full-screen sheets with no
 // plasma; while one is open the canvas can't be seen, so its loop pauses.
 //
-// Cost: reduced motion, reduced transparency, Save-Data, <4 cores or <4 GB
-// and no-WebGL2 never download the engine and keep the nebula wallpaper and
-// CSS glass. The nebula's starfield stays, as a layer over the field (its
-// blobs go: the field drifts on its own). Renders at DPR 1 (1.5 on phones,
-// whose screens are small and dense), stops in a hidden tab (engine) and
-// falls back for good if the first seconds run under ~40 fps.
+// Cost: reduced motion, reduced transparency, Save-Data, <4 GB (Chromium's
+// deviceMemory) and no-WebGL2 never download the engine and keep the nebula
+// wallpaper and CSS glass. Core count is not a test: WebKit clamps
+// hardwareConcurrency on iOS to look like a low-end device, which would turn
+// the plasma off on every iPhone and iPad. The nebula's starfield stays, as a
+// layer over the field (its blobs go: the field drifts on its own). Renders at
+// DPR 1 (1.5 on phones, whose screens are small and dense), stops in a hidden
+// tab (engine), and falls back for a week if the first seconds run under
+// ~28 fps (a 30 fps battery-saver cap passes).
 
 // Pinned copy, re-vendored by scripts/vendor-plasma.mjs (which updates this).
 const PLASMA_VERSION = '0.8.0';
 const ENGINE = new URL(`../../vendor/plasma-ui/${PLASMA_VERSION}/plasma.esm.min.mjs`, import.meta.url).href;
 const PERF_KEY = 'echoos-plasma';
+const PERF_RETRY_MS = 7 * 24 * 3600e3;
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+
+// The frame guard's verdict: `off:<time>`, honoured for PERF_RETRY_MS so a
+// slow first visit (or a device that has since got faster) gets another try.
+// A bare `off` came from the old guard, which also failed iPhones in Low Power
+// Mode; it is dropped.
+function perfOff() {
+  const v = ls.get(PERF_KEY);
+  if (!v) return false;
+  const at = /^off:(\d+)$/.exec(v);
+  if (at && Date.now() - Number(at[1]) < PERF_RETRY_MS) return true;
+  ls.del(PERF_KEY);
+  return false;
+}
 
 // The mobile layout (wm.js and shell.js use the same query).
 const MOBILE = '(max-width: 760px)';
@@ -43,8 +61,8 @@ function capable() {
   const mq = (q) => window.matchMedia(q).matches;
   if (mq('(prefers-reduced-motion: reduce)') || mq('(prefers-reduced-transparency: reduce)')) return false;
   if (navigator.connection && navigator.connection.saveData) return false;
-  if ((navigator.hardwareConcurrency || 4) < 4 || (navigator.deviceMemory || 8) < 4) return false;
-  if (ls.get(PERF_KEY) === 'off') return false;
+  if ((navigator.deviceMemory || 8) < 4) return false;
+  if (perfOff()) return false;
   return typeof WebGL2RenderingContext !== 'undefined';
 }
 
@@ -465,8 +483,9 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   }
 
   // Frame-rate guard: sample ~3 s of visible frames once things settle; under
-  // ~40 fps median, fall back and remember it so later visits skip the
-  // download. A hidden tab pauses the sample rather than failing it.
+  // ~28 fps median (a 30 fps battery-saver cap passes), fall back and remember it
+  // for a week so later visits skip the download. A hidden tab pauses the
+  // sample rather than failing it.
   setTimeout(() => {
     const gaps = [];
     let last = 0;
@@ -477,7 +496,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
       last = t;
       if (gaps.length < 180) { requestAnimationFrame(tick); return; }
       gaps.sort((a, b) => a - b);
-      if (gaps[gaps.length >> 1] > 25) { ls.set(PERF_KEY, 'off'); stop(); }
+      if (gaps[gaps.length >> 1] > 36) { ls.set(PERF_KEY, `off:${Date.now()}`); stop(); }
     };
     requestAnimationFrame(tick);
   }, 1500);
