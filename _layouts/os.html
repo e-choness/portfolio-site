@@ -27,6 +27,10 @@
   <link rel="preload" href="{{ '/assets/fonts/gothic-a1-' | append: w | append: '-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin />
   {%- endfor %}
 
+  <!-- The OS's data, fetched by boot.js only after its imports load: start it with the page.
+       Same URL and fetch mode (cors, same-origin credentials) as boot.js, so the response is reused. -->
+  <link rel="preload" href="{{ '/assets/data/content.json' | relative_url }}?v={{ site.time | date: '%s' }}" as="fetch" crossorigin />
+
   <link href="{{ '/assets/css/os.css' | relative_url }}?v={{ site.asset_version }}" rel="stylesheet" />
   {% include static-style.html %}
   <style>

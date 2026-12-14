@@ -27,11 +27,75 @@ export function initNotifications(root, { copy = {}, portrait = '', stats = [], 
     <button type="button" class="os-notif-tour">${NOTIF.panel.tour_btn}</button>`;
   root.appendChild(panel);
 
+  // Motion, as a window's from its launcher (wm.js): the panel and the
+  // welcome card grow out of the menubar's ▤ button, the notification centre
+  // they belong to, and shrink back into it. Same curves and lengths as a
+  // window; transform and opacity only, so a reopen mid-close just cancels.
+  // With no ▤ on screen, a short fade; reduced motion, none. Each motion is
+  // announced (echoos:motion) so the plasma under the card follows it.
+  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE_IN = 'cubic-bezier(0.2, 0.9, 0.25, 1)';
+  const EASE_OUT = 'cubic-bezier(0.45, 0, 0.75, 0.35)';
+  const motions = new WeakMap(); // card -> its running motion
+  function bell() {
+    for (const b of root.querySelectorAll('.os-mb-notif')) {
+      const r = b.getBoundingClientRect();
+      if (r.width && r.height && r.bottom > 0 && r.top < innerHeight) return r;
+    }
+    return null;
+  }
+  // Plays el in (open) or out, then calls done.
+  function play(el, open, done) {
+    const prev = motions.get(el);
+    if (prev) { motions.delete(el); prev.cancel(); }
+    el.style.pointerEvents = '';
+    if (REDUCED.matches || typeof el.animate !== 'function') { if (done) done(); return; }
+    const box = el.getBoundingClientRect();
+    const to = box.width && box.height ? bell() : null;
+    let kf, ms;
+    if (to) {
+      const s = Math.max(0.04, Math.min(0.5, to.width / box.width));
+      const dx = to.left + to.width / 2 - (box.left + box.width / 2);
+      const dy = to.top + to.height / 2 - (box.top + box.height / 2);
+      const t = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${s.toFixed(3)})`;
+      kf = open
+        ? [{ transform: t, opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none', opacity: 1 }]
+        : [{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.55 }, { transform: t, opacity: 0 }];
+      ms = open ? 340 : 260;
+    } else {
+      kf = open
+        ? [{ transform: 'translateY(-8px) scale(0.985)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+        : [{ transform: 'none', opacity: 1 }, { transform: 'scale(0.96)', opacity: 0 }];
+      ms = open ? 220 : 160;
+    }
+    if (!open) el.style.pointerEvents = 'none';
+    // fill: a closing card is held at its end until it is hidden or removed
+    const a = el.animate(kf, { duration: ms, easing: open ? EASE_IN : EASE_OUT, fill: open ? 'none' : 'forwards' });
+    motions.set(el, a);
+    a.onfinish = () => {
+      if (motions.get(el) !== a) return;
+      motions.delete(el);
+      if (done) done();
+      if (!open) { el.style.pointerEvents = ''; a.cancel(); }
+    };
+    el.dispatchEvent(new CustomEvent('echoos:motion', { bubbles: true, detail: { ms } }));
+  }
+
   // Panel open/closed listeners (the menubar ▤ button mirrors it as aria-pressed).
+  // `open` leads `hidden`: a closing panel is already closed.
   const listeners = new Set();
-  function setHidden(v) {
-    panel.hidden = v;
-    for (const fn of listeners) fn(!v);
+  let open = false;
+  function setOpen(v) {
+    if (v === open) return;
+    open = v;
+    for (const fn of listeners) fn(v);
+    if (v) {
+      panel.hidden = false;
+      renderPanel();
+      play(panel, true);
+    } else {
+      play(panel, false, () => { panel.hidden = true; });
+    }
   }
   function onChange(fn) {
     listeners.add(fn);
@@ -55,7 +119,7 @@ export function initNotifications(root, { copy = {}, portrait = '', stats = [], 
   }
   panel.querySelector('.os-notif-close').addEventListener('click', closePanel);
   panel.querySelector('.os-notif-tour').addEventListener('click', () => {
-    setHidden(true);
+    setOpen(false);
     if (onTour) onTour();
   });
 
@@ -92,52 +156,41 @@ export function initNotifications(root, { copy = {}, portrait = '', stats = [], 
         </div>
       </div>`;
     el.querySelector('.os-welcome-tour').addEventListener('click', () => {
-      el.remove();
-      welcomeEl = null;
+      dismissWelcome();
       if (onTour) onTour();
     });
-    el.querySelector('.os-welcome-dismiss').addEventListener('click', () => {
-      el.remove();
-      welcomeEl = null;
-    });
+    el.querySelector('.os-welcome-dismiss').addEventListener('click', dismissWelcome);
     root.appendChild(el);
     welcomeEl = el;
-    setTimeout(() => {
-      if (welcomeEl) {
-        welcomeEl.remove();
-        welcomeEl = null;
-      }
-    }, 9000);
+    play(el, true);
+    setTimeout(() => { if (welcomeEl === el) dismissWelcome(); }, 9000);
   }
 
   function togglePanel() {
-    setHidden(!panel.hidden);
-    if (!panel.hidden) renderPanel();
+    setOpen(!open);
     // Prototype: opening the notification center dismisses the welcome toast.
-    if (welcomeEl) {
-      welcomeEl.remove();
-      welcomeEl = null;
-    }
+    dismissWelcome();
   }
 
   function closePanel() {
-    if (!panel.hidden) setHidden(true);
+    setOpen(false);
   }
 
   function isOpen() {
-    return !panel.hidden;
+    return open;
   }
 
+  // Shrinks the welcome card into ▤, then removes it.
   function dismissWelcome() {
-    if (welcomeEl) {
-      welcomeEl.remove();
-      welcomeEl = null;
-    }
+    const el = welcomeEl;
+    if (!el) return;
+    welcomeEl = null;
+    play(el, false, () => el.remove());
   }
 
   // Clicking outside the panel closes it.
   document.addEventListener('pointerdown', (e) => {
-    if (!panel.hidden && !panel.contains(e.target) && !e.target.closest('.os-mb-notif')) {
+    if (open && !panel.contains(e.target) && !e.target.closest('.os-mb-notif')) {
       closePanel();
     }
   });

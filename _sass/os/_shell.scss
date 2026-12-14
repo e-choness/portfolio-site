@@ -218,7 +218,6 @@ body:has(#echoos-root) {
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--r-win);
-  animation: toastin 0.25s ease;
 }
 .os-welcome-portrait {
   width: 30px;
@@ -287,7 +286,6 @@ body:has(#echoos-root) {
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 18px 20px;
-  animation: toastin 0.2s ease;
 }
 .os-notif-close {
   position: absolute;

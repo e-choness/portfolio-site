@@ -13,7 +13,8 @@
 // surfaces have no z-order. Windows can slide under the dock, so the dock gets
 // its CSS glass back while one overlaps it. The cards above the windows
 // (welcome, notifications, toasts) are plasma too, with their glass inset to
-// leave a rim, and the same fallback.
+// leave a rim, and the same fallback; the welcome card and the panel grow out
+// of the menubar's ▤ and shrink back into it, so they stand on halos too.
 //
 // Both layouts, and a switch between them at any time: hidden chrome has no
 // box and the engine skips it. Mobile windows are full-screen sheets with no
@@ -112,8 +113,11 @@ const SETTINGS = {
 };
 
 // Overlay cards above the windows: the welcome card, the notification panel
-// and toasts. [selector, corner radius] — radii match their CSS.
-const OVERLAYS = [['.os-welcome', 14], ['.os-notif', 16], ['.os-toast', 8]];
+// and toasts. [selector, corner radius, halo] — radii match their CSS. The
+// welcome card and the panel grow out of the ▤ button and shrink back into
+// it (notifications.js), a scale the engine can't see, so like windows they
+// stand on a halo that follows the motion.
+const OVERLAYS = [['.os-welcome', 14, true], ['.os-notif', 16, true], ['.os-toast', 8, false]];
 const OVERLAY_SEL = OVERLAYS.map(([sel]) => sel).join(', ');
 
 // Shader warm-up. The engine compiles its five programs synchronously when
@@ -231,7 +235,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
         readAt = now;
         rects = [];
         for (const el of shapes.keys()) {
-          if (el.classList.contains('os-win-halo')) continue;
+          if (el.classList.contains('os-win-halo') && !el.classList.contains('os-card-halo')) continue;
           const r = el.getBoundingClientRect();
           rects.push({ left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 });
         }
@@ -265,13 +269,18 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   // CSS glass moves in from the edge (os/plasma), leaving a ring where the
   // rim shows; the glass still hides what lies under them (desktop icons).
   function syncOverlays() {
-    for (const [sel, radius] of OVERLAYS) {
+    for (const [sel, radius, proxy] of OVERLAYS) {
       for (const el of root.querySelectorAll(sel)) {
-        if (el.hidden || el.classList.contains('os-toast-out')) drop(el);
+        const gone = el.hidden || el.classList.contains('os-toast-out');
+        if (proxy) {
+          if (gone) unhaloCard(el);
+          else haloCard(el, radius);
+        } else if (gone) drop(el);
         else add(el, { radius, fuse: false, elevation: 0 });
       }
     }
     for (const el of [...shapes.keys()]) if (!el.isConnected && el.matches(OVERLAY_SEL)) drop(el);
+    for (const el of [...cardHalos.keys()]) if (!el.isConnected) unhaloCard(el);
     readAt = -1e9;
     scheduleCover();
   }
@@ -284,6 +293,9 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   if (notifPanel) moOverlay.observe(notifPanel, { attributes: true, attributeFilter: ['hidden'] });
   const toastBox = root.querySelector('.os-toasts');
   if (toastBox) moOverlay.observe(toastBox, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  // A card's motion (notifications.js): its halo follows for that long.
+  const onMotion = (e) => { if (e.target.matches && e.target.matches(OVERLAY_SEL)) track(e.target, (e.detail && e.detail.ms) || 0); };
+  root.addEventListener('echoos:motion', onMotion);
 
   // Windows: each shown window has a halo, a hidden box over it (WIN_GAP px
   // larger on every side; 0: the plasma is the window), registered in its
@@ -297,6 +309,31 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   const WIN_GAP = 0;
   const WIN_RADIUS = 14; // --r-win
   const halos = new Map(); // window element -> halo
+  const cardHalos = new Map(); // welcome card / panel -> halo
+  const newHalo = () => {
+    const halo = document.createElement('div');
+    halo.className = 'os-win-halo';
+    halo.setAttribute('aria-hidden', 'true');
+    canvas.after(halo);
+    return halo;
+  };
+  // formIn off, as for a window: the card's motion grows it from ▤.
+  function haloCard(el, radius) {
+    if (cardHalos.has(el)) return;
+    const halo = newHalo();
+    halo.classList.add('os-card-halo');
+    cardHalos.set(el, halo);
+    haloFromRect(el, halo);
+    if (moving(el)) track(el, 0);
+    add(halo, { radius, fuse: false, elevation: 0, formIn: false });
+  }
+  function unhaloCard(el) {
+    const halo = cardHalos.get(el);
+    if (!halo) return;
+    drop(halo);
+    halo.remove();
+    cardHalos.delete(el);
+  }
   let lastOpen = new Set();
   const winOf = (id) => [...root.querySelectorAll('.os-win')].find((el) => el.dataset.app === id);
   function placeHalo(halo, l, t, w, h, gap) {
@@ -324,10 +361,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
       let halo = halos.get(el);
       if (shown) {
         if (!halo) {
-          halo = document.createElement('div');
-          halo.className = 'os-win-halo';
-          halo.setAttribute('aria-hidden', 'true');
-          canvas.after(halo);
+          halo = newHalo();
           halos.set(el, halo);
         }
         haloFromRect(el, halo);
@@ -364,13 +398,15 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   function stepTrack(now) {
     trackRaf = 0;
     for (const [el, end] of tracking) {
-      const halo = halos.get(el);
+      const card = cardHalos.get(el);
+      const halo = halos.get(el) || card;
       if (now <= end || moving(el)) {
         if (halo) haloFromRect(el, halo);
         continue;
       }
       tracking.delete(el);
-      if (halo && !el.classList.contains('is-closing')) haloFromStyle(el, halo);
+      if (card) haloFromRect(el, card);
+      else if (halo && !el.classList.contains('is-closing')) haloFromStyle(el, halo);
     }
     if (tracking.size) trackRaf = requestAnimationFrame(stepTrack);
     else { setTrail(true); scheduleCover(); }
@@ -428,7 +464,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
         const r = el.getBoundingClientRect();
         if (r.width) wins.push(r);
       }
-      const above = [dock, ...[...shapes.keys()].filter((el) => el.matches(OVERLAY_SEL))];
+      const above = [dock, ...cardHalos.keys(), ...[...shapes.keys()].filter((el) => el.matches(OVERLAY_SEL))];
       for (const el of above) {
         if (!el) continue;
         const d = el.getBoundingClientRect();
@@ -470,13 +506,15 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     if (offStore) offStore();
     mo.disconnect();
     moOverlay.disconnect();
+    root.removeEventListener('echoos:motion', onMotion);
     cancelAnimationFrame(coverRaf);
     cancelAnimationFrame(trackRaf);
     ren.destroy();
     canvas.remove();
     shapes.clear();
-    for (const h of halos.values()) h.remove();
+    for (const h of [...halos.values(), ...cardHalos.values()]) h.remove();
     halos.clear();
+    cardHalos.clear();
     html.classList.remove('os-plasma');
     for (const el of root.querySelectorAll('.is-covered')) el.classList.remove('is-covered');
     if (wallpaper) wallpaper.setOverlay(null);

@@ -326,7 +326,7 @@ That's the whole job. The grid card, HUD, touch pad, exhibit plaque, terminal la
 
 | Workflow | When | What |
 |---|---|---|
-| `pages.yml` | push to `main`, nightly, manual | fetch visit stats → Jekyll build → sanity checks → deploy to GitHub Pages |
+| `pages.yml` | push to `main`, nightly, manual | fetch visit stats → Jekyll build → minify JS (esbuild) → sanity checks → deploy to GitHub Pages |
 | `readme.yml` | posts or projects change on `main`, manual | regenerate this README's *Latest writing* and *Featured projects* and commit them if they changed |
 
 ## License
