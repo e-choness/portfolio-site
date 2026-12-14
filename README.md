@@ -139,6 +139,7 @@ flowchart LR
 | Styles | Dart Sass (`sass-embedded`) via `jekyll-sass-converter` 3.1 |
 | OS shell | Vanilla ES modules, no framework and no bundler |
 | Diagrams | Mermaid 12.3, self-hosted in `assets/vendor/`, loaded only when a post has a diagram |
+| Desktop material | [plasma-ui](https://github.com/CruxGarden/plasma-ui) 0.8 engine (WebGL2, MIT), self-hosted in `assets/vendor/`, loaded only on capable devices (desktop and mobile) |
 | Analytics | GoatCounter (cookieless) + a nightly stats job |
 | Hosting | GitHub Pages, deployed by GitHub Actions |
 | Local dev | Docker Compose (nothing to install but Docker) |
@@ -162,9 +163,10 @@ flowchart LR
 │   ├── js/games.js, js/games/      # Arcade runner + one module per game
 │   ├── data/content.json           # everything the OS needs, generated at build time
 │   ├── vendor/mermaid/<version>/   # self-hosted Mermaid (scripts/vendor-mermaid.mjs)
+│   ├── vendor/plasma-ui/<version>/ # self-hosted plasma-ui engine (scripts/vendor-plasma.mjs)
 │   ├── images/, fonts/, resume.pdf, manifest.webmanifest
-├── scripts/                        # fetch-stats.mjs · update-readme.mjs · vendor-mermaid.mjs · test-*.mjs
-│   └── readme-media/               #   captures the README banner and tour (see below)
+├── scripts/                        # fetch-stats.mjs · update-readme.mjs · vendor-mermaid.mjs · vendor-plasma.mjs · test-*.mjs
+│   └── readme-media/               #   captures the README banner, tour and og-card (see below)
 ├── index.html · 404.html           # the two pages; both are the OS layout (404 opens "Not found")
 ├── Dockerfile · docker-compose.yml # dev server and build environment
 └── .github/                        # workflows (deploy, README refresh) · readme/ (banner, tour)
@@ -179,6 +181,7 @@ flowchart LR
 | `shell.js` | Menu bar, dock, desktop icons, mobile tab bar and home grid |
 | `router.js` | `#/app/item` deep links; notifies when a post, project or game changes |
 | `wallpaper.js` | Animated canvas wallpaper (static under reduced motion) |
+| `plasma.js` | plasma-ui desktop on capable devices: liquid field, bars, icons, overlay cards and window halos; shaders warmed during boot; falls back to the wallpaper |
 | `spotlight.js` | ⌘K palette over apps, posts and projects |
 | `terminal.js` | `echo-sh` command interpreter |
 | `ticker.js` | The desktop telemetry panel |
@@ -236,15 +239,16 @@ The custom plugins mean the site can't use GitHub Pages' built-in Jekyll builder
 2. Open `…/#/exp/resume` in Chrome and print to PDF: **Letter**, margins **None**, background graphics **on**. The print stylesheet (`_sass/os/_print.scss`) lays it out as one page. Headless: dispatch `beforeprint`, then `page.pdf({ format: 'Letter', margin: 0 })`.
 3. Check it's still one page, then replace `assets/resume.pdf`.
 
-### Refreshing the README banner and tour
+### Refreshing the README banner, tour and link preview
 
-`.github/readme/` holds the banner (a light and a dark version) and the animated tour. Both are captured from the real site by headless Chromium in a throwaway container, in about four minutes:
+`.github/readme/` holds the banner (a light and a dark version) and the animated tour, and `assets/images/og-card.jpg` is the link-preview image. All three are captured from the running dev server by your local Chrome, headless. The plasma desktop needs a real GPU, and a container's Chromium has none, so it would capture the plain fallback look. The WebP encoders run in a throwaway container. The whole run takes about six minutes, most of it encoding the tour:
 
 ```bash
-docker compose run --rm --no-deps jekyll sh scripts/readme-media/run.sh   # or: … run.sh banner | tour
+docker compose up -d                                  # the dev server on :4000
+node scripts/readme-media/capture.mjs                 # or: … capture.mjs banner | tour | og
 ```
 
-The banner's window layout, the post and project it shows, and the tour's steps are at the top of each section in `scripts/readme-media/capture.mjs`. Neither file uses lossy WebP (the banner is lossless, the tour near-lossless), so text and gradients stay free of compression blocks. `Math.random` is seeded, so a re-run only changes what the site changed.
+`CHROME` overrides the browser path. Frames and a Chrome profile (which keeps the shader cache warm) go to `tmp/readme-media/`. The banner's window layout, the post and project it shows, and the tour's steps are at the top of each section in `scripts/readme-media/capture.mjs`. Neither WebP is lossy (the banner is lossless, the tour near-lossless), so text and gradients stay free of compression blocks. To keep the tour small, its wallpaper, plasma clock and telemetry reel are held still, and it records at up to 20 fps. `Math.random` is seeded, so a re-run only changes what the site changed.
 
 ### Adding an app
 

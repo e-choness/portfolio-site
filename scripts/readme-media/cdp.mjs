@@ -1,5 +1,5 @@
 // Minimal Chrome DevTools Protocol client for the README media scripts.
-// Needs Node 20 with --experimental-websocket (the WebSocket global).
+// Uses the WebSocket global (Node 22+).
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export { sleep };

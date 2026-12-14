@@ -5,6 +5,46 @@
 // drift behind the desktop) and back to 1 when the desktop is clear. Default
 // particle count 110 (0–240), honours prefers-reduced-motion (single static
 // frame), pauses the RAF loop when the tab is hidden.
+// Colours are prebuilt: lines in LINE_STEPS alpha steps (hue 260, the middle
+// of the band), dots in HUE_BANDS hues across 240–280. Each dot sits on a
+// soft halo: a small prerendered radial-gradient sprite per theme and hue band,
+// stamped with drawImage (no per-frame shadowBlur, which blurs the whole path).
+const LINE_STEPS = 6;
+const HUE_BANDS = 4;
+const STYLES = Object.fromEntries(['light', 'dark'].map((theme) => {
+  const dark = theme === 'dark';
+  return [theme, {
+    lines: Array.from({ length: LINE_STEPS }, (_, k) =>
+      `hsla(260,42%,${dark ? 70 : 38}%,${(((k + 0.5) / LINE_STEPS) * (dark ? 0.12 : 0.09)).toFixed(4)})`),
+    dots: Array.from({ length: HUE_BANDS }, (_, k) =>
+      `hsla(${245 + k * 10},46%,${dark ? 76 : 36}%,${dark ? 0.55 : 0.4})`),
+  }];
+}));
+
+const GLOW_PX = 32;   // sprite size; drawn at GLOW_SCALE × the dot radius
+const GLOW_SCALE = 6;
+let glowSprites = null;
+const glows = (theme) => {
+  if (!glowSprites) glowSprites = Object.fromEntries(['light', 'dark'].map((t) => {
+    const dark = t === 'dark';
+    return [t, Array.from({ length: HUE_BANDS }, (_, k) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = GLOW_PX;
+      const g = c.getContext('2d');
+      const h = GLOW_PX / 2;
+      const grad = g.createRadialGradient(h, h, 0, h, h, h);
+      const hue = 245 + k * 10;
+      grad.addColorStop(0, `hsla(${hue},70%,${dark ? 80 : 58}%,${dark ? 0.4 : 0.28})`);
+      grad.addColorStop(0.35, `hsla(${hue},70%,${dark ? 74 : 58}%,${dark ? 0.14 : 0.1})`);
+      grad.addColorStop(1, `hsla(${hue},70%,${dark ? 70 : 58}%,0)`);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, GLOW_PX, GLOW_PX);
+      return c;
+    })];
+  }));
+  return glowSprites[theme];
+};
+
 export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'os-wallpaper';
@@ -26,6 +66,9 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
   // Declare arrays before resize() so the clamp guard inside resize() works.
   let particles = [];
   let blobs = [];
+  // Set while the stars sit over the plasma desktop (plasma.js): returns the
+  // viewport rects of the plasma surfaces to leave clear.
+  let holes = null;
 
   function resize() {
     w = root.clientWidth || window.innerWidth;
@@ -47,7 +90,7 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
     vx: (Math.random() - 0.5) * 14,
     vy: (Math.random() - 0.5) * 14,
     r: 0.8 + Math.random() * 1.5,
-    h: 240 + Math.random() * 40, // blue-violet band of the 17e wallpaper
+    band: (Math.random() * HUE_BANDS) | 0, // hue 240–280: blue-violet band of the 17e wallpaper
   }));
   // 3 drifting blobs, radius 180/270/360, each with its own orbit phase/speed.
   blobs = Array.from({ length: 3 }, (_, i) => ({
@@ -68,7 +111,8 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
     ctx.clearRect(0, 0, w, h);
 
     // Blobs: orbit slightly while expanding a radial gradient, scaled by calm.
-    for (const b of blobs) {
+    // Not over the plasma field, which has its own colour drift.
+    if (!holes) for (const b of blobs) {
       b.a += b.sp * dt * calm * 8;
       const bx = b.x + Math.cos(b.a) * 40;
       const by = b.y + Math.sin(b.a * 0.7) * 30;
@@ -90,6 +134,11 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
     }
 
     // Connecting lines within 90px (d² < 8100), alpha fades with distance.
+    // Batched: each line joins one of LINE_STEPS paths by its alpha, so a
+    // frame strokes a handful of paths with prebuilt colours instead of
+    // building a colour string and stroking once per line.
+    const lineStyle = STYLES[dark ? 'dark' : 'light'].lines;
+    const paths = lineStyle.map(() => new Path2D());
     ctx.lineWidth = 1;
     for (let i = 0; i < particles.length; i++) {
       const a = particles[i];
@@ -99,23 +148,38 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
         const dy = a.y - b.y;
         const d2 = dx * dx + dy * dy;
         if (d2 < 8100) {
-          const al = (1 - d2 / 8100) * (dark ? 0.12 : 0.09);
-          ctx.strokeStyle = `hsla(${(a.h + b.h) / 2},42%,${dark ? 70 : 38}%,${al})`;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
+          const path = paths[Math.min(LINE_STEPS - 1, ((1 - d2 / 8100) * LINE_STEPS) | 0)];
+          path.moveTo(a.x, a.y);
+          path.lineTo(b.x, b.y);
         }
       }
     }
-
-    // Starfield dots.
-    for (const p of particles) {
-      ctx.fillStyle = `hsla(${p.h},46%,${dark ? 76 : 36}%,${dark ? 0.55 : 0.4})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, 7);
-      ctx.fill();
+    for (let k = 0; k < LINE_STEPS; k++) {
+      ctx.strokeStyle = lineStyle[k];
+      ctx.stroke(paths[k]);
     }
+
+    // Glow halos under the dots, then the dots, one fill per hue band.
+    const glow = glows(dark ? 'dark' : 'light');
+    for (const p of particles) {
+      const s = p.r * GLOW_SCALE * 2;
+      ctx.drawImage(glow[p.band], p.x - s / 2, p.y - s / 2, s, s);
+    }
+    const dotStyle = STYLES[dark ? 'dark' : 'light'].dots;
+    const dots = dotStyle.map(() => new Path2D());
+    for (const p of particles) {
+      const path = dots[p.band];
+      path.moveTo(p.x + p.r, p.y);
+      path.arc(p.x, p.y, p.r, 0, 7);
+    }
+    for (let k = 0; k < HUE_BANDS; k++) {
+      ctx.fillStyle = dotStyle[k];
+      ctx.fill(dots[k]);
+    }
+
+    // Over the plasma field: keep the stars out of the plasma surfaces
+    // (menubar, dock, icons, ticker), which read as glass in front of them.
+    if (holes) for (const r of holes()) ctx.clearRect(r.left - 2, r.top - 2, r.width + 4, r.height + 4);
   }
 
   function loop(t) {
@@ -152,6 +216,13 @@ export function initWallpaper(root, { count = 110, isAnyOpen } = {}) {
   start();
 
   return {
+    // Stars only, layered over the plasma canvas (os/plasma), clear of the
+    // rects getHoles() returns; null restores the full nebula.
+    setOverlay(getHoles) {
+      holes = getHoles || null;
+      canvas.classList.toggle('os-wallpaper-over', !!holes);
+      redrawStill();
+    },
     setEnabled(on) {
       canvas.style.display = on ? '' : 'none';
       if (on) start();

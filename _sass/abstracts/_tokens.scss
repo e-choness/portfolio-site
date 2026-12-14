@@ -27,6 +27,18 @@
   --glass-lo:rgba(255,255,255,.28);
   --glass-sheen:rgba(255,255,255,.42);
 
+  // Iridescent rim on the focused window (os/finish): the cool and warm ends
+  // of plasma-ui's rim, around the accent.
+  --iris-cool:rgba(84,170,214,.55);
+  --iris-warm:rgba(214,106,176,.45);
+  // Plasma rim on cards and controls (os/material): lit top edge, accent-
+  // tinted sides deepening to the bottom, inner top highlight, accent glow.
+  --rim-hi:rgba(255,255,255,.95);
+  --rim-mid:color-mix(in srgb, var(--accent) 16%, rgba(58,44,120,.14));
+  --rim-lo:color-mix(in srgb, var(--accent) 34%, rgba(58,44,120,.16));
+  --rim-in:inset 0 1px 0 rgba(255,255,255,.75);
+  --rim-glow:0 6px 18px -10px color-mix(in srgb, var(--accent) 65%, transparent);
+
   --font-sans:'Gothic A1', system-ui, -apple-system, sans-serif;
   --font-mono:'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
@@ -58,4 +70,12 @@
   --glass-hi:rgba(255,255,255,.17);
   --glass-lo:rgba(255,255,255,.05);
   --glass-sheen:rgba(255,255,255,.07);
+
+  --iris-cool:rgba(120,205,235,.5);
+  --iris-warm:rgba(236,140,200,.42);
+  --rim-hi:rgba(255,255,255,.2);
+  --rim-mid:color-mix(in srgb, var(--accent) 20%, rgba(214,204,255,.13));
+  --rim-lo:color-mix(in srgb, var(--accent) 42%, rgba(214,204,255,.13));
+  --rim-in:inset 0 1px 0 rgba(255,255,255,.06);
+  --rim-glow:0 6px 20px -10px color-mix(in srgb, var(--accent) 80%, transparent);
 }

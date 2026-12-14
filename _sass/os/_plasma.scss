@@ -1,0 +1,145 @@
+// os/_plasma.scss — the plasma desktop (assets/js/echoos/plasma.js).
+//
+// `html.os-plasma` is set only once the plasma-ui engine is running, so
+// without it (mobile, reduced motion, no WebGL2, slow GPU) these rules don't
+// apply and the CSS glass in os/glass stays as it is. With it, the canvas
+// draws the material behind the menubar, dock, desktop icons, ticker and the
+// overlay cards, so their own fills, borders and backdrop blurs go (or, for
+// the cards, move inward): a blur over the canvas would only smear the rim
+// and refraction it draws.
+
+.os-plasma-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0; // the wallpaper's slot: under the desktop (10) and windows (100+)
+  pointer-events: none;
+  display: block;
+  // When the shaders compile after the boot screen lifts (cold GPU cache),
+  // the plasma arrives on a live desktop: fade it in rather than swap.
+  animation: os-plasma-in 0.5s ease-out both;
+}
+@keyframes os-plasma-in {
+  from { opacity: 0; }
+}
+
+// A window's plasma proxy (plasma.js): a box over the window, placed by JS
+// so it can follow the open/close motion. Never seen, never hit; it only
+// gives the engine a box.
+.os-win-halo {
+  position: absolute;
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+// The nebula's starfield (wallpaper.js setOverlay) over the plasma field.
+.os-wallpaper.os-wallpaper-over {
+  z-index: 1;
+}
+
+html.os-plasma {
+  .os-menubar,
+  .os-dock:not(.is-covered),
+  .os-tabbar,
+  .os-ticker {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    border-color: transparent;
+  }
+  // The engine draws the edge line; the menubar's hairline would double it.
+  .os-menubar {
+    border-bottom-color: transparent;
+  }
+  .os-desk-icon-tile,
+  .os-home-tile {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .os-ticker:hover {
+    border-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+  // Windows: the plasma is the window, as with the ticker. Its own fill,
+  // border and focus ring go. Plasma has no z-order, so one continuous frost
+  // over the whole window (no clear strip at the edge, where a window below
+  // would show through unblurred) hides what lies under it: other windows,
+  // desktop icons. Under the frost the window's plasma reads as a soft inner
+  // glow and tint; its glow outside stays. The edge is drawn on the frost
+  // with the same rim as the cards inside (os/material): lit top line,
+  // accent-tinted sides deepening to the bottom. It holds where windows
+  // overlap and their plasma merges into one outline. Title bar and content
+  // share the material, the bar a shade clearer, blended rather than banded.
+  .os-win:not(.os-sheet) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: 0 16px 36px -20px rgba(0, 0, 0, 0.35);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1; // the window is a stacking context (inline z-index)
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--surface) 40%, transparent),
+        color-mix(in srgb, var(--surface) 56%, transparent) 72px
+      );
+      box-shadow:
+        inset 0 1px 0 var(--rim-hi),
+        inset 1px 0 0 var(--rim-mid),
+        inset -1px 0 0 var(--rim-mid),
+        inset 0 -1px 0 var(--rim-lo);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      backdrop-filter: blur(18px) saturate(150%);
+    }
+    &::after {
+      content: none; // the rim marks the window; the title marks focus
+    }
+  }
+  .os-win:not(.os-sheet) .os-win-bar {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    border-bottom-color: color-mix(in srgb, var(--line) 40%, transparent);
+  }
+
+  // Overlay cards (welcome, notifications, toasts) float over windows and
+  // desktop icons, so they can't go clear like the dock: their glass moves
+  // in 4px from the edge, onto a ::before, leaving a ring where the canvas
+  // rim and edge line show. The glass still hides what lies under the card.
+  // Over a window (.is-covered, plasma.js) the card is plain glass again.
+  .os-toast {
+    position: relative;
+    z-index: 0; // a stacking context, so the ::before stays behind the text
+  }
+  .os-welcome:not(.is-covered),
+  .os-notif:not(.is-covered),
+  .os-toast:not(.is-covered) {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: var(--shadow); // the engine's shadow is a grey halo in light
+    border-color: transparent;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      z-index: -1;
+      border-radius: inherit;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, var(--glass-sheen), transparent 60%),
+        var(--glass);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+    }
+  }
+}

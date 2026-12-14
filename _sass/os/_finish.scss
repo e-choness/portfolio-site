@@ -1,0 +1,97 @@
+// os/_finish.scss — finishing touches that cost (next to) nothing per frame:
+// static paints redone only when a class changes, compositor-only `scale`,
+// and text wrapping resolved at layout time. Applies with or without the
+// plasma desktop.
+
+// ── focused window: iridescent hairline ──────────────────────────────────
+// plasma-ui's rim in one static paint: a 1px gradient ring (mask-composite
+// cuts out the middle) on the active window only. Unfocused windows dim
+// their title dot and title, as a desktop does.
+.os-win.is-focused::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    var(--accent),
+    var(--iris-cool) 30%,
+    transparent 52%,
+    var(--iris-warm) 78%,
+    var(--accent)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.7;
+}
+.os-win-dot,
+.os-win-title {
+  transition: opacity 0.15s ease;
+}
+.os-win:not(.is-focused) .os-win-dot,
+.os-win:not(.is-focused) .os-win-title {
+  opacity: 0.55;
+}
+// Phone sheets are one at a time: no focus distinction.
+.os-win.os-sheet::after {
+  content: none;
+}
+.os-win.os-sheet .os-win-dot,
+.os-win.os-sheet .os-win-title {
+  opacity: 1;
+}
+
+// ── press feedback ────────────────────────────────────────────────────────
+// `scale` (not transform) so it composes with any transform already set, and
+// never on the tiles the plasma engine owns (it writes their translate/scale).
+.os-mb-btn,
+.os-win-max,
+.os-win-close,
+.os-desk-icon {
+  transition-property: color, background, border-color, opacity, scale;
+  transition-duration: 0.15s, 0.15s, 0.15s, 0.15s, 0.12s;
+  transition-timing-function: ease;
+}
+.os-mb-btn:active,
+.os-win-max:active,
+.os-win-close:active,
+.os-desk-icon:active {
+  scale: 0.94;
+}
+
+// ── text ──────────────────────────────────────────────────────────────────
+// Blog posts and project write-ups: no orphaned last words, balanced heads.
+.os-post-body :is(p, li, blockquote) {
+  text-wrap: pretty;
+}
+.os-post-body :is(h1, h2, h3, h4) {
+  text-wrap: balance;
+}
+#echoos-root ::selection {
+  background: color-mix(in oklab, var(--accent) 26%, transparent);
+}
+#echoos-root :is(input, textarea) {
+  caret-color: var(--accent);
+}
+
+// ── theme switch ──────────────────────────────────────────────────────────
+// shell.js wraps the switch in a View Transition: a short crossfade of one
+// snapshot instead of every surface snapping at once.
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+  animation-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-mb-btn:active,
+  .os-win-max:active,
+  .os-win-close:active,
+  .os-desk-icon:active {
+    scale: none;
+  }
+}

@@ -82,10 +82,14 @@ body:has(#echoos-root) {
   background: var(--line);
   overflow: hidden;
 }
+// Real progress (boot.js): scaleX set per loading stage, eased by a short
+// transition. Transform only, so the bar never costs a layout.
 .os-boot-fill {
   height: 100%;
   background: var(--accent);
-  animation: bootload 1.15s linear forwards;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.2s ease-out;
 }
 .os-boot-text {
   font: 500 11px var(--font-mono);

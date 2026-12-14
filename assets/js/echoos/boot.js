@@ -1,10 +1,12 @@
 // boot.js — entry point for the OS route (§6.1).
-// Loaded as <script type="module"> after games.js. Reads #echoos-root, plays
-// the boot animation (shortened on repeat visits), loads content.json, then
-// wires wallpaper, window manager, shell, spotlight and the app renderers.
+// Loaded as <script type="module"> after games.js. Reads #echoos-root, shows
+// the boot screen with a progress bar that follows the real loading (see
+// "boot progress"), loads content.json, wires wallpaper, window manager,
+// shell, spotlight and the app renderers under the boot screen, then lifts it.
 import { store } from './store.js';
 import { beep } from './sound.js';
 import { initWallpaper } from './wallpaper.js';
+import { initPlasma, preloadPlasma } from './plasma.js';
 import { initNotifications } from './notifications.js';
 import { initSpotlight } from './spotlight.js';
 import { createWM } from './wm.js';
@@ -44,7 +46,78 @@ boot.innerHTML = `
 root.appendChild(boot);
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+// One painted frame; a hidden tab (no rAF) moves on after 100ms.
+const frame = () => new Promise((r) => {
+  requestAnimationFrame(() => r());
+  setTimeout(r, 100);
+});
 let bootResolved = false;
+
+// ── boot progress ─────────────────────────────────────────────────────────
+// The bar shows real work: content.json by the byte, then the desktop being
+// built, fonts and images decoded, and the plasma shaders compiled, all while
+// the boot screen still covers the page, so nothing is left to stall the
+// first seconds after it lifts. A first visit keeps its 1.15s boot as a
+// minimum: the bar shows min(work done, time elapsed), never more than done.
+const bootFill = boot.querySelector('.os-boot-fill');
+const bootText = boot.querySelector('.os-boot-text');
+const bootStart = performance.now();
+const hashRoute = location.hash.replace(/^#\/?/, '');
+const MIN_BOOT = firstVisit && !hashRoute && !root.dataset.notfound ? 1150 : 0;
+const PLASMA_WAIT = 2000; // ms from boot start the reveal may wait for plasma
+let bootDone = 0; // 0..1, work done
+const stages = []; // [progress, label]: a label shows once the bar reaches it
+let barRaf = 0;
+let label = '';
+function paintBar() {
+  barRaf = 0;
+  const t = MIN_BOOT ? Math.min(1, (performance.now() - bootStart) / MIN_BOOT) : 1;
+  const shown = Math.min(bootDone, t);
+  bootFill.style.transform = `scaleX(${shown.toFixed(3)})`;
+  const now = stages.filter(([at]) => at <= shown + 1e-6).pop();
+  if (now && now[1] !== label) { label = now[1]; bootText.textContent = `${label} — click to skip`; }
+  if (shown < bootDone && !bootResolved) barRaf = requestAnimationFrame(paintBar);
+}
+function progress(p, stage) {
+  bootDone = Math.max(bootDone, Math.min(1, p));
+  if (stage) stages.push([bootDone, stage]);
+  if (!barRaf) paintBar();
+}
+
+// content.json, reporting bytes as they arrive. Content-Length is the
+// transferred size, so a compressed response reaches it early: clamped.
+async function fetchContent(url, onBytes) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const total = Number(r.headers.get('content-length')) || 0;
+    if (!r.body || !total) return await r.json();
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      onBytes(Math.min(1, got / total));
+    }
+    const all = new Uint8Array(got);
+    let at = 0;
+    for (const c of chunks) { all.set(c, at); at += c.length; }
+    return JSON.parse(new TextDecoder().decode(all));
+  } catch {
+    return null;
+  }
+}
+
+// Images the first view shows (open windows, the welcome card's portrait),
+// decoded before the reveal. Lazy images are skipped: they load on scroll.
+function decodeImages(extra = []) {
+  const imgs = [...root.querySelectorAll('.os-win:not([hidden]) img')].filter((i) => i.loading !== 'lazy');
+  const jobs = [...imgs, ...extra].map((i) => (i.decode ? i.decode().catch(() => {}) : null));
+  return Promise.race([Promise.all(jobs), delay(1500)]);
+}
 
 function finishBoot() {
   if (bootResolved) return;
@@ -56,11 +129,11 @@ function finishBoot() {
 boot.addEventListener('click', finishBoot);
 
 async function main() {
-  // Kick off the content fetch in parallel with the boot animation.
-  const contentPromise = fetch(root.dataset.content)
-    .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null);
-  const content = await contentPromise;
+  // The plasma engine (capable desktops only) downloads alongside content.json,
+  // then starts compiling its shaders.
+  const plasma = preloadPlasma();
+  progress(0.04, 'fetching content');
+  const content = await fetchContent(root.dataset.content, (f) => progress(0.04 + f * 0.44));
 
   // 404.html is this same layout with data-notfound: remember the path that
   // didn't resolve, then show the desktop's real address so deep links and
@@ -72,14 +145,42 @@ async function main() {
     history.replaceState(null, '', `${base}/`);
   }
 
-  // A deep link skips the splash entirely (Patch 81).
   const route = missing ? null : resolveRoute(readRoute(true), content);
-  const bootDur = route || missing ? 0 : firstVisit ? 1150 : 350; // echoos-visited skips the long boot
-  await Promise.all([contentPromise, delay(bootDur)]);
 
+  // Build the whole desktop under the boot screen (one long task), after a
+  // frame so the bar shows where it is.
+  progress(0.5, 'building desktop');
+  await frame();
+  const os = initOS(content || {}, route, missing);
+
+  // The windows' text asks for its font weights on first layout; wait for
+  // those and for the images in view.
+  progress(0.66, 'loading fonts and images');
+  await frame();
+  const portrait = content && content.profile && content.profile.portrait;
+  const extra = [];
+  if (portrait && missing === null) { const img = new Image(); img.src = portrait; extra.push(img); }
+  await Promise.all([document.fonts ? document.fonts.ready : null, decodeImages(extra)]);
+
+  // Plasma: shaders compiled and first frame drawn before the reveal, when
+  // that fits in the budget. A cold GPU cache needs seconds (the bar follows
+  // the programs as they finish); past PLASMA_WAIT the desktop shows with the
+  // nebula, still compiling off the main thread, and the plasma fades in
+  // when done.
+  progress(0.82, 'compiling shaders');
+  let settled = false;
+  os.plasmaReady.then(() => { settled = true; });
+  while (!settled && performance.now() - bootStart < PLASMA_WAIT) {
+    progress(0.82 + 0.16 * plasma.progress());
+    await delay(50);
+  }
+  if (settled) await frame();
+
+  progress(1, 'ready');
+  const left = MIN_BOOT - (performance.now() - bootStart);
+  if (left > 0) await delay(left);
   finishBoot();
-
-  initOS(content || {}, route, missing);
+  os.afterBoot();
 }
 
 // A route counts only if it names a known app — and, for blog/proj, a known
@@ -139,6 +240,7 @@ function initOS(content, route = null, missing = null) {
     onTour: () => wm.openApp('guide'),
   });
   const shellRef = { current: null };
+  const plasmaRef = { current: null };
   let term = null;
   let spotlight = null;
 
@@ -155,8 +257,13 @@ function initOS(content, route = null, missing = null) {
       if (shellRef.current) shellRef.current.setFocusedApp(id);
       if (id === 'term' && term) term.focusInput();
     },
+    // Plasma halos follow window geometry and the open/close motion.
+    onLayout: (id) => { if (plasmaRef.current) plasmaRef.current.layoutChanged(id); },
+    onAnimate: (id, ms) => { if (plasmaRef.current) plasmaRef.current.trackWindow(id, ms); },
+    onHidden: () => { if (plasmaRef.current) plasmaRef.current.syncWindows(); },
     onWindowsChanged: (openIds, minIds) => {
       if (shellRef.current) shellRef.current.setOpenApps(openIds, minIds);
+      if (plasmaRef.current) plasmaRef.current.syncWindows(openIds);
       // Count each window as it opens (not on focus changes or re-renders).
       for (const id of openIds) {
         if (!openedApps.has(id) && launchable.some((a) => a.id === id)) trackEvent(`app:${id}`);
@@ -213,6 +320,16 @@ function initOS(content, route = null, missing = null) {
   // Desktop telemetry panel under the desktop icons; opens the Stats app.
   initTicker(root, { content, onOpen: () => wm.openApp('stats') });
 
+  // Plasma desktop (plasma.js): on capable desktops the plasma-ui engine takes
+  // over from the nebula once its shaders are compiled (see preloadPlasma);
+  // elsewhere this resolves null and nothing changes. Windows already open by
+  // then are picked up here. A failure leaves the nebula desktop.
+  const plasmaReady = initPlasma(root, { wallpaper, store }).then((p) => {
+    if (!p) return;
+    plasmaRef.current = p;
+    p.syncWindows(new Set(apps.filter((a) => wm.isOpen(a.id)).map((a) => a.id)));
+  }).catch((e) => console.warn('EchoOS: plasma desktop unavailable', e));
+
   function openRoute(r) {
     wm.openApp(r.app);
     const ev = r.item && ITEM_EVENTS[r.app] && ITEM_EVENTS[r.app](r.item);
@@ -259,12 +376,19 @@ function initOS(content, route = null, missing = null) {
     if (r) openRoute(r);
   });
 
-  // Post-boot welcome toast (prototype finishBoot): two-tone chirp + 9s auto-hide.
-  // Not on the 404 page, where it would cover the error window.
-  if (missing !== null) return;
-  beep(660, 0.08);
-  setTimeout(() => beep(880, 0.1), 110);
-  notifications.welcome();
+  return {
+    // boot.js reveals once this settles (shaders compiled, first frame drawn).
+    plasmaReady,
+    // Post-boot welcome toast (prototype finishBoot): two-tone chirp + 9s
+    // auto-hide, once the boot screen lifts. Not on the 404 page, where it
+    // would cover the error window.
+    afterBoot() {
+      if (missing !== null) return;
+      beep(660, 0.08);
+      setTimeout(() => beep(880, 0.1), 110);
+      notifications.welcome();
+    },
+  };
 }
 
 main();

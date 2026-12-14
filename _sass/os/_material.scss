@@ -1,0 +1,104 @@
+// os/_material.scss — the plasma material carried into window content.
+//
+// The engine draws a handful of surfaces, not every card, so inside windows
+// the look is CSS only: cards and outlined controls get the plasma rim (a
+// lit top edge, accent-tinted sides deepening toward the bottom, an inner
+// top highlight and a sheen), and accent controls a sheen and soft glow.
+// Same in both layouts, with or without the engine. Borders, fills and
+// shadows only: no blur, nothing animated. Static tags (chips) stay flat.
+// Tokens: --rim-* in abstracts/tokens.
+
+// Cards and fields.
+.os-about-stats li,
+.os-edu-card,
+.os-stats-tiles li,
+.os-exp-card,
+.os-proj-card,
+.os-contact-social-link,
+.os-guide-bubble,
+.os-blog-note,
+.os-blog-search,
+.os-blog-cat-btn,
+// Outlined controls.
+.os-tab-btn,
+.os-chip-btn,
+.os-blog-page-btn,
+.os-blog-back,
+.os-blog-nav-btn,
+.os-proj-back,
+.os-guide-next,
+.os-guide-restart,
+.os-nf-btn,
+.os-win-max,
+.os-win-close {
+  border-color: var(--rim-hi) var(--rim-mid) var(--rim-lo);
+  background-image: linear-gradient(180deg, var(--glass-sheen), transparent 55%);
+  box-shadow: var(--rim-in);
+}
+
+// Interactive ones light up toward the accent, with the plasma's glow.
+.os-proj-card:hover,
+.os-exp-card:hover,
+.os-contact-social-link:hover,
+.os-blog-cat-btn:hover,
+.os-tab-btn:hover,
+.os-chip-btn:hover,
+.os-blog-page-btn:hover:not(:disabled),
+.os-blog-back:hover,
+.os-blog-nav-btn:hover:not(:disabled),
+.os-proj-back:hover,
+.os-guide-next:hover,
+.os-guide-restart:hover,
+.os-nf-btn:hover,
+.os-win-max:hover,
+.os-win-close:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rim-hi)) var(--accent) var(--accent);
+  box-shadow: var(--rim-in), var(--rim-glow);
+}
+.os-blog-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rim-hi)) var(--accent) var(--accent);
+  box-shadow: var(--rim-in), var(--rim-glow);
+}
+
+// Accent controls: a sheen over the fill, a lit top edge and a glow.
+.os-btn,
+.os-tab-btn[aria-selected="true"],
+.os-chip-btn.is-on,
+.os-blog-page-btn.is-active,
+.os-guide-action,
+.os-nf-primary {
+  border-color: color-mix(in srgb, var(--accent) 70%, #fff);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.24), transparent 55%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 4px 14px -6px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .os-proj-card:hover,
+  .os-exp-card:hover,
+  .os-contact-social-link:hover {
+    box-shadow: var(--rim-in);
+  }
+}
+
+// On the plasma desktop the window is translucent, so its cards and panels
+// are too: tinted glass over the window's frost, like the ticker's lines,
+// rather than opaque patches. Sticky bars keep a blur, as content scrolls
+// under them.
+html.os-plasma .os-win:not(.os-sheet) {
+  :is(.os-about-stats li, .os-edu-card, .os-stats-tiles li, .os-contact-social-link,
+      .os-guide-bubble, .os-blog-note, .os-blog-search, .os-blog-cat-btn,
+      .os-arcade-card, .os-post-body pre, .os-resume-body) {
+    background-color: color-mix(in srgb, var(--surface2) 48%, transparent);
+  }
+  :is(.os-exp-card, .os-proj-card, .os-arcade-card:hover) {
+    background-color: color-mix(in srgb, var(--surface) 52%, transparent);
+  }
+  .os-blog-bar {
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+  }
+}

@@ -86,6 +86,7 @@ export function createWM(root, opts = {}) {
       el.style.height = `${win.h}px`;
     }
     el.style.zIndex = String(win.z + 100);
+    if (opts.onLayout) opts.onLayout(win.id);
   }
 
   // --- building windows ---------------------------------------------------
@@ -126,6 +127,8 @@ export function createWM(root, opts = {}) {
       saved: false,  // geometry restored from a previous visit (Patch 82)
       max: null,     // pre-maximize rect {x,y,w,h} while maximized
       teardown: null,
+      anim: null,     // the open/close motion playing (Web Animations)
+      launcher: null, // the control that opened it: where it closes back to
     };
     const s = initialSize(app);
     win.w = s.w;
@@ -320,6 +323,93 @@ export function createWM(root, opts = {}) {
     win.rendered = true;
   }
 
+  // --- open/close motion ---------------------------------------------------
+  // A window grows out of the control that opened it (dock or tab bar item,
+  // desktop or home icon, spotlight row, link) and shrinks back into it on
+  // close, or into its dock item on minimize; with no launcher on screen it
+  // falls back to the dock item, then to a short fade. Transform and opacity
+  // only (Web Animations, so a reopen mid-close just cancels). Mobile sheets
+  // keep their CSS slide (os/motion); reduced motion gets none.
+  // opts.onAnimate(id, ms) lets the plasma halo follow (plasma.js).
+  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const WIN_IN = 'cubic-bezier(0.2, 0.9, 0.25, 1)';
+  const WIN_OUT = 'cubic-bezier(0.45, 0, 0.75, 0.35)';
+  let lastPress = null;
+  const press = (e) => { lastPress = { el: e.target, t: performance.now() }; };
+  root.addEventListener('pointerdown', press, true);
+  root.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') press(e); }, true);
+  const LAUNCHER = '.os-dock-item, .os-desk-icon, .os-tabbar-item, .os-home-item, button, a, [role="button"], [role="option"], li';
+  const dockItem = (id) => root.querySelector(`.os-dock-item[data-app="${id}"]`);
+  function launcherFor(id) {
+    if (lastPress && performance.now() - lastPress.t < 1500 && lastPress.el.isConnected) {
+      const l = lastPress.el.closest(LAUNCHER);
+      const own = winEls.get(id);
+      if (l && !(own && own.contains(l))) return l;
+    }
+    return dockItem(id);
+  }
+  // A launcher's visible rect (its tile when it has one), or null.
+  function rectOf(l) {
+    if (!l || !l.isConnected) return null;
+    const t = l.querySelector('.os-dock-tile, .os-desk-icon-tile, .os-tabbar-tile, .os-home-tile') || l;
+    const r = t.getBoundingClientRect();
+    return r.width && r.height && r.bottom > 0 && r.top < innerHeight ? r : null;
+  }
+  const animates = () => !REDUCED.matches && !MOBILE.matches && typeof Element.prototype.animate === 'function';
+  // The transform taking the window (at its layout rect) onto rect r.
+  function onto(win, r) {
+    const s = Math.max(0.04, Math.min(0.5, r.width / win.w));
+    const dx = r.left + r.width / 2 - (win.x + win.w / 2);
+    const dy = r.top + r.height / 2 - (win.y + win.h / 2);
+    return `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  }
+  function stopMotion(win) {
+    if (!win.anim) return;
+    const a = win.anim;
+    win.anim = null;
+    a.cancel();
+    winEls.get(win.id).classList.remove('is-closing');
+  }
+  function playOpen(win) {
+    stopMotion(win);
+    win.launcher = launcherFor(win.id);
+    if (!animates()) return;
+    const el = winEls.get(win.id);
+    const from = rectOf(win.launcher);
+    const kf = from
+      ? [{ transform: onto(win, from), opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none', opacity: 1 }]
+      : [{ transform: 'translateY(8px) scale(0.985)', opacity: 0 }, { transform: 'none', opacity: 1 }];
+    const ms = from ? 340 : 220;
+    const a = el.animate(kf, { duration: ms, easing: WIN_IN });
+    win.anim = a;
+    a.onfinish = () => { if (win.anim === a) win.anim = null; };
+    if (opts.onAnimate) opts.onAnimate(win.id, ms);
+  }
+  // Plays the window into `target` (or a fade), then calls hide().
+  function playClose(win, target, hide) {
+    stopMotion(win);
+    if (!animates()) { hide(); return; }
+    const el = winEls.get(win.id);
+    const to = rectOf(target);
+    const kf = to
+      ? [{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.55 }, { transform: onto(win, to), opacity: 0 }]
+      : [{ transform: 'none', opacity: 1 }, { transform: 'scale(0.96)', opacity: 0 }];
+    const ms = to ? 260 : 160;
+    el.classList.add('is-closing');
+    // fill: held at the end until hidden, so no frame shows it back in place
+    const a = el.animate(kf, { duration: ms, easing: WIN_OUT, fill: 'forwards' });
+    win.anim = a;
+    a.onfinish = () => {
+      if (win.anim !== a) return;
+      win.anim = null;
+      hide();
+      el.classList.remove('is-closing');
+      a.cancel();
+      if (opts.onHidden) opts.onHidden(win.id);
+    };
+    if (opts.onAnimate) opts.onAnimate(win.id, ms);
+  }
+
   function openApp(id, { silent = false } = {}) {
     const app = byId(id);
     if (!app) return;
@@ -358,6 +448,7 @@ export function createWM(root, opts = {}) {
       renderBody(win, app);
     }
     focus(id);
+    playOpen(win);
     if (!silent) sfx.open();
     notifyWindowsChanged();
   }
@@ -365,16 +456,21 @@ export function createWM(root, opts = {}) {
   function closeApp(id) {
     const win = wins.get(id);
     if (!win || !win.open) return;
-    if (win.teardown) {
-      win.teardown();
-      win.teardown = null;
-      win.rendered = false;
-    }
     win.open = false;
     win.minimized = false;
     const el = winEls.get(id);
-    el.style.display = 'none';
-    el.hidden = true;
+    // The body is torn down once the window has shrunk away, so it doesn't
+    // empty mid-motion; a reopen before then cancels both.
+    playClose(win, rectOf(win.launcher) ? win.launcher : dockItem(id), () => {
+      if (win.open) return;
+      if (win.teardown) {
+        win.teardown();
+        win.teardown = null;
+        win.rendered = false;
+      }
+      el.style.display = 'none';
+      el.hidden = true;
+    });
     if (focused === id) {
       focused = null;
       if (opts.onFocus) opts.onFocus(focused);
@@ -388,7 +484,10 @@ export function createWM(root, opts = {}) {
     if (!win) return;
     win.minimized = true;
     win.open = false;
-    winEls.get(id).style.display = 'none';
+    const el = winEls.get(id);
+    playClose(win, dockItem(id), () => {
+      if (!win.open) el.style.display = 'none';
+    });
     if (focused === id) {
       focused = null;
       if (opts.onFocus) opts.onFocus(focused);
@@ -412,6 +511,8 @@ export function createWM(root, opts = {}) {
       focused = id;
       win.z = ++ztop;
       apply(win);
+      // `is-focused` styles the active window (os/finish): its rim and title.
+      for (const [wid, wel] of winEls) wel.classList.toggle('is-focused', wid === id);
     }
     const el = winEls.get(id);
     el.hidden = false;

@@ -1,23 +1,60 @@
-// Captures the README media from a served dev build (see run.sh):
+// Captures the README media and the link-preview card from the dev server:
 //   banner → .github/readme/banner-{light,dark}.webp  (2400×800, lossless)
 //   tour   → .github/readme/tour.webp                 (1280×720, near-lossless, animated)
-// Neither uses lossy (VP8) WebP, so there are no compression blocks around text
+//   og     → assets/images/og-card.jpg                (1200×630, the og:image)
+//
+//   node scripts/readme-media/capture.mjs [banner|tour|og|all]
+//
+// Needs the dev server on :4000 (`docker compose up -d`; BASE overrides) and
+// Chrome (CHROME overrides the path). The local Chrome is used because the
+// plasma desktop needs a real GPU: a container's Chromium runs without one and
+// the site falls back to the plain glass look. Frames go to tmp/readme-media/,
+// whose Chrome profile keeps the GPU shader cache warm between runs; the WebP
+// encoders run in a throwaway node:22-alpine container, so nothing is installed
+// on the host.
+// Neither WebP is lossy (VP8), so there are no compression blocks around text
 // or in gradients. Near-lossless moves pixel values by at most ±2, which keeps
 // the tour about a quarter smaller than lossless with no visible difference.
 // Math.random is seeded, so re-running gives the same wallpaper and game
 // layouts, and the images only change when the site does.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { connect, sleep } from './cdp.mjs';
 
-const BASE = 'http://127.0.0.1:4000';
-const OUT = fileURLToPath(new URL('../../.github/readme/', import.meta.url));
+const BASE = process.env.BASE || 'http://127.0.0.1:4000';
+const ROOT = fileURLToPath(new URL('../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
+const OUT = '.github/readme/';                 // paths relative to ROOT, the same in the container
+const WORK = 'tmp/readme-media/';
 const run = promisify(execFile);
 const what = process.argv[2] || 'all';
+if (!['banner', 'tour', 'og', 'all'].includes(what)) throw new Error(`unknown target: ${what}`);
 
-const cdp = await connect();
+const CHROME = process.env.CHROME || [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+].find((p) => existsSync(p));
+if (!CHROME) throw new Error('Chrome not found: set CHROME to its path');
+await fetch(BASE).catch(() => { throw new Error(`no dev server at ${BASE}: docker compose up -d`); });
+await mkdir(`${ROOT}/${WORK}`, { recursive: true });
+
+const PORT = 9339;
+const chrome = spawn(CHROME, [
+  '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${ROOT}/${WORK}profile`,
+  '--no-first-run', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio',
+  '--force-color-profile=srgb', 'about:blank',
+], { stdio: 'ignore' });
+
+// The WebP encoders (libwebp-tools), in a container with the repo at /w.
+const encode = (script) => run('docker', [
+  'run', '--rm', '-v', `${ROOT}:/w`, '-w', '/w', 'node:22-alpine',
+  'sh', '-c', `apk add -q --no-cache libwebp-tools >/dev/null && ${script}`,
+], { maxBuffer: 1 << 26 });
+
+const cdp = await connect(PORT);
 await cdp.send('Page.enable');
 await cdp.send('Runtime.enable');
 await cdp.send('Emulation.setEmulatedMedia', {
@@ -38,7 +75,7 @@ const STILL_WALLPAPER = `(() => {
     const ctx = getContext.call(this, type, opts);
     if (type !== '2d' || !this.classList.contains('os-wallpaper')) return ctx;
     let frames = 0, theme = null, draw = true;
-    const drawing = new Set(['clearRect', 'fillRect', 'fill', 'stroke']);
+    const drawing = new Set(['clearRect', 'fillRect', 'fill', 'stroke', 'drawImage']);
     return new Proxy(ctx, {
       get(t, k) {
         if (k === 'clearRect') {   // the first call of every wallpaper frame
@@ -55,6 +92,36 @@ const STILL_WALLPAPER = `(() => {
   };
 })();`;
 
+// The same for the plasma field: its clock stops and its pointer light stays
+// put, so its colours hold still while the surfaces still follow the windows.
+// (Both relight most of the screen a little on every frame otherwise.)
+const STILL_PLASMA = `(() => {
+  const gl = WebGL2RenderingContext.prototype;
+  const clocks = new WeakSet(), pointers = new WeakSet();
+  const locate = gl.getUniformLocation;
+  gl.getUniformLocation = function (p, name) {
+    const loc = locate.call(this, p, name);
+    if (loc && name === 'uTime') clocks.add(loc);
+    if (loc && name === 'uMouse') pointers.add(loc);
+    return loc;
+  };
+  const set1 = gl.uniform1f, set2 = gl.uniform2f;
+  gl.uniform1f = function (loc, v) { return set1.call(this, loc, clocks.has(loc) ? 40 : v); };
+  let held = null;   // the first pointer position, kept
+  gl.uniform2f = function (loc, x, y) {
+    if (pointers.has(loc)) { held ??= [x, y]; [x, y] = held; }
+    return set2.call(this, loc, x, y);
+  };
+})();`;
+
+// And the telemetry panel's scrolling reel and pulsing dot: they repaint every
+// frame, so left running they turn a still desktop into a stream of frames.
+const STILL_TICKER = `addEventListener('DOMContentLoaded', () => {
+  const s = document.createElement('style');
+  s.textContent = '.os-ticker-reel,.os-ticker-dot{animation-play-state:paused!important}';
+  document.head.appendChild(s);
+});`;
+
 let initScript = null;
 // Fresh profile at the given viewport: empty storage plus `storage` presets,
 // written before any page script runs, then loads the OS at `hash`.
@@ -65,13 +132,26 @@ async function scene({ width, height, scale = 1, storage = {}, seed = 11, hash =
   const presets = Object.entries({ 'echoos-sound': 'off', ...storage })
     .map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('');
   ({ identifier: initScript } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `${seeded(seed)} ${still ? STILL_WALLPAPER : ''} try { localStorage.clear(); ${presets} } catch {}`,
+    source: `${seeded(seed)} ${still ? STILL_WALLPAPER + STILL_PLASMA + STILL_TICKER : ''} try { localStorage.clear(); ${presets} } catch {}`,
   }));
   await cdp.send('Page.navigate', { url: 'about:blank' });
   await cdp.send('Page.navigate', { url: `${BASE}/${hash}` });
 }
 
 const desktopReady = () => cdp.until(`document.querySelector('.os-dock') && !document.querySelector('.os-boot')`, 20000);
+// Plasma on (it is optional on the site, required in the media).
+const PLASMA_ON = `document.documentElement.classList.contains('os-plasma')`;
+const plasmaReady = () => cdp.until(PLASMA_ON, 30000).catch(() => {
+  throw new Error('the plasma desktop did not start: is Chrome using the GPU?');
+});
+
+// One load before capturing, so the shaders compile into the profile's cache
+// and every scene boots with the plasma already up.
+async function warmUp() {
+  await scene({ width: 1280, height: 720, storage: { 'echoos-visited': '1', 'echoos-guide-done': '1' } });
+  await desktopReady();
+  await plasmaReady();
+}
 
 // --- banner ----------------------------------------------------------------
 
@@ -106,8 +186,9 @@ async function banner(theme) {
     storage: { 'echoos-theme': theme, 'echoos-visited': '1', 'echoos-guide-done': '1', 'echoos-wins': JSON.stringify(WINS) },
   });
   await desktopReady();
-  // Reader scrolled past the hero to the post title (the heroes are small
-  // lossy WebPs that look soft at 2×), project page with its vector banner.
+  await plasmaReady();
+  // Reader scrolled to the post title under the foot of its banner, project
+  // page with its vector banner.
   await cdp.until(`document.querySelector('.os-win[data-app="blog"] h1')`);
   await cdp.js(`(() => {
     const h1 = document.querySelector('.os-win[data-app="blog"] h1');
@@ -141,16 +222,39 @@ async function banner(theme) {
     document.getElementById('echoos-root').appendChild(el);
     await document.fonts.ready;
   })()`);
-  await sleep(1500); // window open animations finish
+  await sleep(1500); // window open animations and their plasma halos finish
 
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png', clip: { x: 0, y: B.top, width: B.w, height: B.h, scale: 1 }, captureBeyondViewport: false,
   });
-  const png = `/tmp/banner-${theme}.png`;
-  await writeFile(png, data, 'base64');
-  const out = `${OUT}banner-${theme}.webp`;
-  await run('cwebp', ['-quiet', '-lossless', '-z', '9', '-metadata', 'none', png, '-o', out]);
+  const png = `${WORK}banner-${theme}.png`;
+  await writeFile(`${ROOT}/${png}`, data, 'base64');
+  await encode(`cwebp -quiet -lossless -z 9 -metadata none ${png} -o ${OUT}banner-${theme}.webp`);
   console.log(`banner-${theme}.webp`);
+}
+
+// --- link preview -------------------------------------------------------------
+
+// og:image for shared links: the desktop as a first visit sees it (About open,
+// menu bar, icons, telemetry, dock), in the light theme, laid out at 1440×756
+// and scaled to 1200×630 so the window clears the menu bar and dock. JPEG, the format
+// every preview crawler takes; quality 92 keeps text edges clean.
+async function og() {
+  await scene({
+    width: 1440, height: 756, scale: 1200 / 1440, seed: 7,
+    storage: { 'echoos-theme': 'light', 'echoos-visited': '1', 'echoos-guide-done': '1' },
+  });
+  await desktopReady();
+  await plasmaReady();
+  await cdp.js(`(() => {
+    const style = document.createElement('style');
+    style.textContent = '.os-toasts,.os-welcome,.os-notif{display:none!important}';
+    document.head.appendChild(style);
+  })()`);
+  await sleep(2000);
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
+  await writeFile(`${ROOT}/assets/images/og-card.jpg`, data, 'base64');
+  console.log('og-card.jpg');
 }
 
 // --- tour ------------------------------------------------------------------
@@ -205,29 +309,50 @@ async function smoothScroll(windowSel, targetSel, offset = 60) {
   })()`);
 }
 
-// Screenshots as fast as Chromium renders them until `script` finishes. Each
-// frame lasts until the next one, so playback runs at real speed; repeated
-// frames are dropped and fold into the previous frame's duration.
+// Records the page with a screencast until `script` finishes: Chrome sends a
+// frame whenever the page repaints (~40 fps on a GPU; one screenshot per call
+// manages ~4). Each frame lasts until the next one, so playback runs at real
+// speed and a still page costs nothing. A repaint that changed no pixels is
+// dropped; frames under FRAME_MS apart replace the previous one, which caps the
+// rate at 20 fps and keeps the latest state. `slow(ms)` lowers the cap to
+// SLOW_MS for a while: a full-screen fade at 20 fps costs megabytes and looks
+// the same at a few frames a second.
+const FRAME_MS = 50;
+const SLOW_MS = 250;
 async function record(dir, script) {
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
+  await rm(`${ROOT}/${dir}`, { recursive: true, force: true });
+  await mkdir(`${ROOT}/${dir}`, { recursive: true });
   const frames = [];
-  let recording = true;
+  let writes = Promise.resolve();   // in order: a replaced frame must land last
   let prev = '';
+  let slowUntil = 0;
   const t0 = Date.now();
-  const loop = (async () => {
-    while (recording) {
-      // A capture during a navigation commit fails; just take the next one.
-      const data = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })
-        .then((r) => r.data, () => sleep(30).then(() => prev));
-      if (data === prev) continue;
-      prev = data;
-      const file = `${dir}/${String(frames.length).padStart(4, '0')}.png`;
-      frames.push({ t: Date.now() - t0, file });
-      await writeFile(file, data, 'base64');
+  const slow = (ms) => { slowUntil = Date.now() - t0 + ms; };
+  const onFrame = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.method !== 'Page.screencastFrame') return;
+    cdp.send('Page.screencastFrameAck', { sessionId: m.params.sessionId }).catch(() => {});
+    if (m.params.data === prev) return;
+    prev = m.params.data;
+    const t = Date.now() - t0;
+    const last = frames.at(-1);
+    let frame = last;
+    if (!last || t - last.t >= (t < slowUntil ? SLOW_MS : FRAME_MS)) {
+      frame = { t, file: `${dir}/${String(frames.length).padStart(4, '0')}.png` };
+      frames.push(frame);
     }
-  })();
-  try { await script(); } finally { recording = false; await loop; }
+    const { file } = frame, { data } = m.params;
+    writes = writes.then(() => writeFile(`${ROOT}/${file}`, data, 'base64'));
+  };
+  cdp.ws.addEventListener('message', onFrame);
+  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  try {
+    await script(slow);
+  } finally {
+    await cdp.send('Page.stopScreencast');
+    cdp.ws.removeEventListener('message', onFrame);
+    await writes;
+  }
   return frames;
 }
 
@@ -246,8 +371,9 @@ const PROJECT = 'SongForge'; // its banner is an SVG, so the detail view stays s
 
 async function tour() {
   await scene({ width: 1280, height: 720, scale: 1, seed: 5, still: true });
-  const frames = await record(process.env.TOUR_FRAMES || '/tmp/tour', async () => {
+  const frames = await record(`${WORK}tour`, async (slow) => {
     await desktopReady();
+    await plasmaReady();
     await sleep(1600);                                    // boot → About window, welcome toast
     await cdp.js(POINTER);
     await cdp.key('k', { code: 'KeyK', keyCode: 75, modifiers: 2 });   // Ctrl+K: Spotlight
@@ -261,6 +387,7 @@ async function tour() {
     await smoothScroll('.os-win[data-app="blog"]', 'svg[aria-roledescription]', 70);
     await sleep(1500);
     await click('.os-mb-theme');                          // dark mode; the diagram re-renders
+    slow(4000);                                           // while the colours ease over
     await sleep(1700);
     await click('.os-win[data-app="blog"] .os-win-close');
     await sleep(500);
@@ -282,22 +409,28 @@ async function tour() {
     await cdp.key('Enter', { code: 'Enter', keyCode: 13, text: '\r' });
     await sleep(2400);
   });
+  // The frame-rate guard turns the plasma off on a slow run; don't ship that.
+  if (!(await cdp.js(PLASMA_ON))) throw new Error('the plasma desktop switched off during the tour (too slow?)');
 
-  // img2webp: per-frame -d applies to the frame after it.
+  // img2webp: per-frame -d applies to the frame after it. The argument list is
+  // long, so it goes to the container as a script.
   const args = ['-loop', '0', '-near_lossless', '60', '-lossless', '-q', '100', '-m', '6'];
   frames.forEach((f, i) => {
     const next = frames[i + 1];
     args.push('-d', String(next ? Math.max(20, next.t - f.t) : 2500), f.file);
   });
-  const out = `${OUT}tour.webp`;
-  await run('img2webp', [...args, '-o', out], { maxBuffer: 1 << 26 });
+  await writeFile(`${ROOT}/${WORK}tour.sh`, `img2webp ${args.join(' ')} -o ${OUT}tour.webp\n`);
+  await encode(`sh ${WORK}tour.sh`);
   console.log(`tour.webp: ${frames.length} frames, ${(frames.at(-1).t / 1000).toFixed(1)} s`);
 }
 
 try {
+  await warmUp();
   if (what === 'banner' || what === 'all') { await banner('light'); await banner('dark'); }
+  if (what === 'og' || what === 'all') await og();
   if (what === 'tour' || what === 'all') await tour();
   if (cdp.errors.length) console.log('page exceptions:\n  ' + cdp.errors.join('\n  '));
 } finally {
   cdp.close();
+  chrome.kill();
 }

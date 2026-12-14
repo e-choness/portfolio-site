@@ -56,13 +56,22 @@ export function initShell(root, { apps, wm, notifications, onSpotlight }) {
   // --- theme --------------------------------------------------------------
   function applyTheme(theme) {
     const changed = document.documentElement.dataset.echoTheme !== theme;
-    document.documentElement.dataset.echoTheme = theme;
-    mbTheme.textContent = theme === 'dark' ? '☀' : '☾';
-    if (changed) {
-      refreshGlass();
-      document.dispatchEvent(new CustomEvent('echoos:theme', { detail: { theme } }));
-    }
+    const run = () => {
+      document.documentElement.dataset.echoTheme = theme;
+      mbTheme.textContent = theme === 'dark' ? '☀' : '☾';
+      if (changed) {
+        refreshGlass();
+        document.dispatchEvent(new CustomEvent('echoos:theme', { detail: { theme } }));
+      }
+    };
+    // A switch after boot crossfades (View Transitions: one snapshot at the
+    // switch, nothing per frame); the first apply and reduced motion don't.
+    if (changed && themeReady && document.startViewTransition && !REDUCED.matches) {
+      document.startViewTransition(run);
+    } else run();
   }
+  let themeReady = false;
+  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   // iOS Safari keeps painting backdrop-filter layers with the old theme until
   // the next touch. Dropping the blur for one frame forces those layers to be
@@ -120,6 +129,7 @@ export function initShell(root, { apps, wm, notifications, onSpotlight }) {
   };
   store.subscribe(applyAll);
   applyAll(store.get());
+  themeReady = true;
 
   // System apps (e.g. the 404 window) are opened by the OS itself, never from
   // a launcher, so the dock, desktop, tab bar and home grid skip them.
