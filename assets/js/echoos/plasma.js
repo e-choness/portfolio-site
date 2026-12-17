@@ -120,25 +120,43 @@ const SETTINGS = {
 const OVERLAYS = [['.os-welcome', 14, true], ['.os-notif', 16, true], ['.os-toast', 8, false]];
 const OVERLAY_SEL = OVERLAYS.map(([sel]) => sel).join(', ');
 
+// The engine's context attributes (PlasmaRenderer.create), so the warm-up's
+// programs match its own and plasma.js can take the engine's context first.
+const CTX = { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: SETTINGS.preserveDrawingBuffer };
+
+// Shader specialisation. The engine's composite shader holds every material
+// it offers (plasma, plus ray-marched crystal and mercury, metal, wood, …),
+// picked each frame by a `uMat` uniform, so the GPU compiler has to build
+// them all. Pinned as a constant, the compiler drops the unused branches: on
+// ANGLE/D3D11 (Windows) that cut the composite's cold compile from 6–10 s to
+// ~0.35 s. The engine still sets uMat; a uniform that no longer exists has a
+// null location, which WebGL ignores. Applied to the warm-up and, through a
+// wrapped shaderSource on its context, to the engine's own compile, so both
+// build the same source. If a re-vendored engine renames the declaration,
+// this does nothing and the shaders are just slower to compile.
+function specializer(mod) {
+  const i = Math.max(0, (mod.MATERIALS || []).indexOf(SETTINGS.material));
+  return (src) => src.replace('uniform float uMat;', `const float uMat = ${i}.;`);
+}
+
 // Shader warm-up. The engine compiles its five programs synchronously when
-// it is created; on a cold GPU cache that blocks the page for seconds (10 s
-// measured on Windows, where ANGLE translates them to D3D). Compiled first
-// in a scratch context with KHR_parallel_shader_compile, they build off the
-// main thread, report how many are done, and land in the browser's program
-// cache, so the engine's own compile takes milliseconds. The next visit
-// finds them in the disk cache.
+// it is created; on a cold GPU cache that blocks the page (see specializer).
+// Compiled first in a scratch context with KHR_parallel_shader_compile, they
+// build off the main thread, report how many are done, and land in the
+// browser's program cache, so the engine's own compile takes milliseconds.
+// The next visit finds them in the disk cache.
 function warmShaders(mod, state) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
-  // The engine's context attributes, so the cached programs match its own.
-  const gl = mod.makeShaders && canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+  const gl = mod.makeShaders && canvas.getContext('webgl2', CTX);
   const ext = gl && gl.getExtension('KHR_parallel_shader_compile');
   if (!ext) return Promise.resolve(false); // the engine compiles them itself
   const sh = mod.makeShaders(SETTINGS.maxSurfaces);
+  const spec = specializer(mod);
   const shaders = [];
   const shader = (type, src) => {
     const o = gl.createShader(type);
-    gl.shaderSource(o, src);
+    gl.shaderSource(o, spec(src));
     gl.compileShader(o);
     shaders.push(o);
     return o;
@@ -208,7 +226,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   if (!capable()) return null;
 
   const html = document.documentElement;
-  const theme = () => (html.dataset.echoTheme === 'dark' ? 'dark' : 'light');
+  const theme = () => (html.dataset.echoTheme === 'light' ? 'light' : 'dark');
   const canvas = document.createElement('canvas');
   canvas.className = 'os-plasma-canvas';
   canvas.setAttribute('aria-hidden', 'true');
@@ -217,6 +235,15 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   const mobileMq = window.matchMedia(MOBILE);
   const quality = () => (mobileMq.matches ? 1.5 : 1);
   const settings = { ...SETTINGS, quality: quality(), theme: theme(), ...look(theme()) };
+  // Take the context before the engine does: its getContext then returns
+  // this one, whose shaderSource specialises (specializer). An instance
+  // property, so the engine's recompile after a context loss gets it too.
+  const gl = canvas.getContext('webgl2', CTX);
+  if (gl) {
+    const spec = specializer(mod);
+    const source = gl.shaderSource;
+    gl.shaderSource = (sh, src) => source.call(gl, sh, spec(src));
+  }
   const ren = mod.PlasmaRenderer.create(canvas, settings);
   if (!ren) { canvas.remove(); return null; }
 

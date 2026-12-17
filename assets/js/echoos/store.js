@@ -31,7 +31,7 @@ export function persist(key, value) {
 // OS-wide store. `aboutTab` is ephemeral UI state (not persisted); everything
 // else below maps 1:1 to a localStorage key and is written on change.
 export const store = createStore({
-  theme: ls.get('echoos-theme') || 'light',
+  theme: ls.get('echoos-theme') === 'light' ? 'light' : 'dark', // dark on a first visit (os.html applies it before paint)
   sound: ls.get('echoos-sound') === 'off' ? 'off' : 'on',
   accent: ls.get('echoos-accent') || null,
   aboutTab: 'profile',

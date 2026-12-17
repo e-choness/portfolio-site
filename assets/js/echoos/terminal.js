@@ -317,7 +317,7 @@ export function createTerminal(content, wm, { apps }) {
           store.set({ theme: v });
           print({ text: fmt(TERMINAL.cmd_strings.theme_set, { value: v }), kind: 'muted' });
         } else {
-          const current = store.get().theme || 'light';
+          const current = store.get().theme || 'dark';
           const next = current === 'light' ? 'dark' : 'light';
           store.set({ theme: next });
           print({ text: fmt(TERMINAL.cmd_strings.theme_set, { value: next }), kind: 'muted' });

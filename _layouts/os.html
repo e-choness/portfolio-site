@@ -4,13 +4,14 @@
   <script>
     // Before first paint: mark JS as on and apply the saved theme and accent
     // (the same keys store.js persists), so the OS never flashes the default.
+    // A first visit (nothing saved) gets the dark theme.
     document.documentElement.classList.add('js');
     try {
       var t = localStorage.getItem('echoos-theme');
-      document.documentElement.dataset.echoTheme = t === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.echoTheme = t === 'light' ? 'light' : 'dark';
       var a = localStorage.getItem('echoos-accent');
       if (a) document.documentElement.style.setProperty('--accent', a);
-    } catch (e) { document.documentElement.dataset.echoTheme = 'light'; }
+    } catch (e) { document.documentElement.dataset.echoTheme = 'dark'; }
   </script>
   {% include head.html %}
   <title>{{ page.title | default: site.title }}</title>
