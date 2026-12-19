@@ -52,6 +52,6 @@ Every culture plays in its own tradition's meter, rhythm cycle and ensemble role
 
 ## **Credits**
 
-- **Remake:** Echo Yin.
+- **Remake:** Beili Yin.
 - **Original game:** Studio Jojo ([play the 2023 original](https://paoowo.itch.io/relic-revival-run)).
 - **Licence:** code under PolyForm Noncommercial 1.0.0; art and audio under CC BY-NC 4.0.

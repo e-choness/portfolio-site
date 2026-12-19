@@ -3,7 +3,7 @@
 <a href="https://e-choness.github.io/portfolio-site/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.webp">
-    <img src=".github/readme/banner-light.webp" alt="EchoOS: Echo Yin's portfolio, built as a desktop operating system that runs in your browser. The Blog, Terminal and Projects windows are open on the desktop." width="100%">
+    <img src=".github/readme/banner-light.webp" alt="EchoOS: Beili Yin's portfolio, built as a desktop operating system that runs in your browser. The Blog, Terminal and Projects windows are open on the desktop." width="100%">
   </picture>
 </a>
 

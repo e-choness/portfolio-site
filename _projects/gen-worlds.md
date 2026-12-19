@@ -67,7 +67,7 @@ The catalog holds 68 spacecraft parts, 8 launch vehicles and 14 kinds of random 
 
 ## **Credits**
 
-- **Game:** Echo Yin.
+- **Game:** Beili Yin.
 - **Data:** NASA JPL ephemerides and NSSDCA fact sheets, LRO LOLA and LROC (NASA SVS), Viking and MGS MOLA (USGS), Blue Marble (NASA GIBS) and NOAA ETOPO 2022, all public domain.
 - **Textures and libraries:** Poly Haven terrain textures (CC0); three.js, ez-tree, three-pinata and the webgpu-galaxy density model (MIT).
 - **Music and sound:** made for the game in SongForge.

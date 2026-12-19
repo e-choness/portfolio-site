@@ -54,6 +54,6 @@ A timeline editor turns any setup into a scripted presentation, with keyframed p
 
 ## **Credits**
 
-- **Engine:** Echo Yin.
+- **Engine:** Beili Yin.
 - **Jupiter:** the Cassini global map of Jupiter (NASA Photojournal PIA07782).
 - **Licence:** code under PolyForm Noncommercial 1.0.0; third-party code keeps its own licences.

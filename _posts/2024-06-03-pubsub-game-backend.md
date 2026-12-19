@@ -3,7 +3,7 @@ title: "Designing Decoupled Game Backends with the Publish-Subscribe Pattern"
 date: 2024-06-03
 category: backend
 tags: ["game development", "backend", "architecture"]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/game-backend.webp"
 excerpt: "How the publish-subscribe pattern helps decouple game backend modules, reduce tangled dependencies, and keep business logic maintainable under changing requirements."
 ---

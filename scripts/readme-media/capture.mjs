@@ -217,7 +217,7 @@ async function banner(theme) {
     const el = document.createElement('div');
     el.className = 'rb';
     el.innerHTML = '<div class="rb-mark"><span class="rb-square"></span><span class="rb-word">EchoOS</span><span class="rb-caret"></span></div>'
-      + '<div class="rb-bar"></div><p class="rb-tag">Echo Yin’s portfolio, built as a desktop operating system that runs in your browser.</p>'
+      + '<div class="rb-bar"></div><p class="rb-tag">Beili Yin’s portfolio, built as a desktop operating system that runs in your browser.</p>'
       + '<div class="rb-apps">' + chips + '</div>';
     document.getElementById('echoos-root').appendChild(el);
     await document.fonts.ready;
@@ -345,7 +345,11 @@ async function record(dir, script) {
     writes = writes.then(() => writeFile(`${ROOT}/${file}`, data, 'base64'));
   };
   cdp.ws.addEventListener('message', onFrame);
-  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  // Right after a navigation Chrome may still be swapping the page in.
+  for (let tries = 0; ; tries++) {
+    try { await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 }); break; }
+    catch (e) { if (tries >= 100 || !/Not attached/.test(e.message)) throw e; await sleep(20); }
+  }
   try {
     await script(slow);
   } finally {
@@ -370,7 +374,7 @@ const byText = async (selector, text) => {
 const PROJECT = 'SongForge'; // its banner is an SVG, so the detail view stays sharp
 
 async function tour() {
-  await scene({ width: 1280, height: 720, scale: 1, seed: 5, still: true });
+  await scene({ width: 1280, height: 720, scale: 1, seed: 5, still: true, storage: { 'echoos-theme': 'light' } });
   const frames = await record(`${WORK}tour`, async (slow) => {
     await desktopReady();
     await plasmaReady();

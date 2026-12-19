@@ -3,7 +3,7 @@ title: "Chapter 0.1 - Back to the Root: The Linux Command Line You'll Actually U
 date: "2025-07-09"
 category: "devops"
 tags: ["Platform Engineering", "DevOps", "Chapter Zero", "Linux"]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/linux-commands.webp"
 excerpt: "Before containers, pipelines or clusters, there's a shell on a Linux box. This chapter covers the commands I reach for every day, grouped by the job you're trying to do: moving around, reading and finding things, chaining tools with pipes, permissions, processes, services, disks, networks and archives, with every non-obvious flag explained."
 ---

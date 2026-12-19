@@ -3,7 +3,7 @@ title: "The Honest Parts: Residency, Tenancy, and Saying No"
 date: 2026-05-27 09:00:00 -0000
 category: ai
 tags: [ai, llm, compliance, data-residency, architecture, scope]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/residency-tenancy.webp"
 excerpt: "You cannot reliably detect where an LLM runs inference. Any product claiming otherwise is overclaiming. This is about the Aegis design decisions that required admitting limits — the residency model built on declared metadata and fail-closed routing, the multi-tenancy deliberately deferred, and why the non-goals list is as load-bearing as the feature list."
 ---

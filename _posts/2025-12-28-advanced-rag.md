@@ -3,7 +3,7 @@ title: "Advanced RAG: Hybrid Search with Sparse and Dense Retrieval Plus Cross E
 date: 2025-12-28 22:26:10 -0600
 category: ai
 tags: [ai, rag, hybrid-search, llm]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/advanced-rag.webp"
 excerpt: "Learn how to upgrade your RAG system with hybrid search combining sparse (BM25) and dense (vector) retrieval, enhanced with cross encoder reranking for maximum precision in document question answering."
 ---

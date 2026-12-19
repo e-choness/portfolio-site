@@ -3,7 +3,7 @@ title: "Chapter 3.1 - Building Your Internal Developer Portal with Backstage - A
 date: "2025-05-13"
 category: "devops"
 tags: ["Platform Engineering", "Backstage", "Chapter Three"]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/backstage.webp"
 # The template examples use GitHub-style ${{ }} expressions; without this,
 # Liquid swallows them and every one renders as a bare "$".

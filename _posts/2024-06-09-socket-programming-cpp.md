@@ -3,7 +3,7 @@ title: "Socket Programming in C/C++: Building a TCP Server–Client Echo"
 date: 2024-06-09
 category: networking
 tags: ["sockets", "tcp", "server-client", "linux", "networking", "c", "c++"]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/server-client.webp"
 excerpt: "A practical walkthrough of TCP socket programming in C/C++, from basic concepts to a working echo server and client."
 ---

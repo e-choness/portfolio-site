@@ -61,7 +61,7 @@ The original game's soundtrack returns, with its 9 original world sounds, NASA J
 
 ## **Credits**
 
-- **Remake:** Echo Yin, with the original music and sounds from *Solar System* (2021).
+- **Remake:** Beili Yin, with the original music and sounds from *Solar System* (2021).
 - **Surface maps:** Solar System Scope (CC BY 4.0), NASA/JPL/USGS (public domain) and Askaniy (CC BY-SA 3.0).
 - **Recordings:** NASA Juno Waves (NASA/JPL-Caltech/SwRI/University of Iowa).
 - **Data:** JPL Horizons and Standish planetary elements, IAU WGCCRE rotation models and the Yale Bright Star Catalogue.

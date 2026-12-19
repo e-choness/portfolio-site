@@ -3,7 +3,7 @@ title: "Building a Local RAG System for Document Question Answering"
 date: 2025-01-15 22:03:37 -0600
 category: ai
 tags: [ai, rag, llm, python]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/local-rag.webp"
 excerpt: "A practical guide to building a retrieval-augmented generation system for document question answering using local LLMs. Learn how to overcome outdated knowledge, hallucination risks, and privacy concerns with RAG."
 ---

@@ -3,7 +3,7 @@ title: "A Modern Introduction to C++ Multithreading (C++11 to C++20)"
 date: 2024-06-19
 category: backend
 tags: ["c++11", "c++17", "c++20", "multithreading", "concurrency", "std::thread", "std::async"]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/cpp-20-multithread.webp"
 excerpt: "An opinionated, modern tour of C++11–C++20 multithreading primitives, from std::thread and mutexes to futures, async, and atomics."
 ---

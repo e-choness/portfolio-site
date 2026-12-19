@@ -52,6 +52,6 @@ A harvest moon over drifting clouds, falling leaves, ground fog, bats, guttering
 
 ## **Credits**
 
-- **Design and code:** Echo Yin.
+- **Design and code:** Beili Yin.
 - **Assets:** 3D models, particles, sound effects and jingles by [Kenney](https://kenney.nl) (CC0); Halloween props, sky and effects generated in code; music by Chopin, Grieg and Bach (public domain), arranged live; fonts under the SIL Open Font License.
 - **Licence:** code and original content under PolyForm Noncommercial 1.0.0.

@@ -3,7 +3,7 @@ title: "Guardrails That Tell You the Truth About Streaming"
 date: 2026-05-20 09:00:00 -0000
 category: ai
 tags: [ai, llm, guardrails, streaming, safety, architecture]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/streaming-guardrails.webp"
 excerpt: "A guardrail that silently runs at reduced fidelity is worse than no guardrail, because you've stopped watching. The hardest design problem in the Aegis rewrite was keeping safety honest under streaming. Here is the four-verdict model, the capability negotiation that resolved the streaming conflict, and how the same contract ends up governing tool calls."
 ---

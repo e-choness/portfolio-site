@@ -53,7 +53,7 @@ Everyone in the house runs on their own Christmas Eve routine: wrapping presents
 
 ## **Credits**
 
-- **Remake:** Echo Yin.
+- **Remake:** Beili Yin.
 - **Original game:** ABK Jam Team 7: Shawn Wells, Mondae Atughonu, Echo (Beili) Yin, Jonathan Librizzi, Milton Clark, Sara Zorns, Molly Carroll, Lu Xu and Andre B ([play the original](https://solarlunareclipse.itch.io/order-of-elf)).
 - **Assets:** 3D models, particles, sound effects and jingles by [Kenney](https://kenney.nl) (CC0); public-domain carol melodies; fonts under the SIL Open Font License.
 - **Licence:** code under MIT.

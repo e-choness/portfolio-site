@@ -57,7 +57,7 @@ easter_eggs:
     - "commit 2d3e4f5  if it works, don't touch it"
   git_status: "On branch main. Nothing to commit — portfolio is perfect."
   git_push: "remote: Permission denied. echo controls the deploy."
-  ping: "64 bytes from echo.yin: icmp_seq=1 ttl=64 time=∞ ms"
+  ping: "64 bytes from beili.yin: icmp_seq=1 ttl=64 time=∞ ms"
   uname: "EchoOS 1.0 paper-edition #1 SMP PREEMPT portfolio stable arm64"
   man_life: "No manual entry for life. Have you tried `help`?"
   man_generic: "RTFM — or just type `help`, it's right there."

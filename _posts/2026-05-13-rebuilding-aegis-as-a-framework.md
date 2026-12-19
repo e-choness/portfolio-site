@@ -3,7 +3,7 @@ title: "Rebuilding an AI Gateway as a Framework, Not a Product"
 date: 2026-05-13 09:00:00 -0000
 category: ai
 tags: [ai, llm, architecture, langgraph, plugins, gateway]
-author: "Echo Yin"
+author: "Beili Yin"
 image: "assets/images/blogs/aegis-framework.webp"
 excerpt: "The first version of Aegis worked, and that was the problem. Every governance feature was hardcoded into one request path, so every change was a core change. This is the story of throwing out the architecture and rebuilding around a small kernel and seven plugin contracts — what that bought, what it cost, and the decisions I'd defend."
 ---
