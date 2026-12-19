@@ -337,6 +337,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   const WIN_RADIUS = 14; // --r-win
   const halos = new Map(); // window element -> halo
   const cardHalos = new Map(); // welcome card / panel -> halo
+  const cardSize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => placeCards()) : null;
   const newHalo = () => {
     const halo = document.createElement('div');
     halo.className = 'os-win-halo';
@@ -351,15 +352,25 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     halo.classList.add('os-card-halo');
     cardHalos.set(el, halo);
     haloFromRect(el, halo);
+    if (cardSize) cardSize.observe(el);
     if (moving(el)) track(el, 0);
     add(halo, { radius, fuse: false, elevation: 0, formIn: false });
   }
   function unhaloCard(el) {
     const halo = cardHalos.get(el);
     if (!halo) return;
+    if (cardSize) cardSize.unobserve(el);
     drop(halo);
     halo.remove();
     cardHalos.delete(el);
+  }
+  // The cards are placed by CSS from the right edge, their halos by left/top:
+  // re-place them when the browser window (onResize) or a card's content
+  // changes size.
+  function placeCards() {
+    for (const [el, halo] of cardHalos) haloFromRect(el, halo);
+    readAt = -1e9;
+    scheduleCover();
   }
   let lastOpen = new Set();
   const winOf = (id) => [...root.querySelectorAll('.os-win')].find((el) => el.dataset.app === id);
@@ -413,6 +424,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
   // the box is drawn as it is), and back once the last one settles.
   const tracking = new Map(); // window element -> end time
   let trackRaf = 0;
+  let resizeEnd = 0; // the trail stays off until then (onResize)
   function setTrail(on) {
     const stretch = on ? SETTINGS.stretch : 0;
     if (settings.stretch === stretch) return;
@@ -435,7 +447,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
       if (card) haloFromRect(el, card);
       else if (halo && !el.classList.contains('is-closing')) haloFromStyle(el, halo);
     }
-    if (tracking.size) trackRaf = requestAnimationFrame(stepTrack);
+    if (tracking.size || now < resizeEnd) trackRaf = requestAnimationFrame(stepTrack);
     else { setTrail(true); scheduleCover(); }
   }
   function track(el, ms) {
@@ -443,6 +455,21 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     tracking.set(el, performance.now() + ms + 32);
     if (!trackRaf) trackRaf = requestAnimationFrame(stepTrack);
   }
+  // Browser window resized: everything anchored to an edge moves at once, so
+  // the plasma moves with it. No trail until wm.js has re-clamped the windows
+  // (100 ms after the last event). The engine waits for the resize to end
+  // before it re-sizes its canvas, which CSS stretches meanwhile, pulling
+  // every surface off its element: have it done now (`applyResize` in the
+  // pinned 0.8.0). The event comes before the frame's draw, so no blank frame.
+  function onResize() {
+    setTrail(false);
+    resizeEnd = performance.now() + 200;
+    if (!trackRaf) trackRaf = requestAnimationFrame(stepTrack);
+    if (typeof ren.applyResize === 'function') ren.applyResize();
+    placeCards();
+    repaintPaused();
+  }
+  window.addEventListener('resize', onResize);
   function trackWindow(id, ms) {
     const el = winOf(id);
     if (el) track(el, ms);
@@ -467,6 +494,14 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     paused = on;
     if (on) { cancelAnimationFrame(ren.raf); ren.raf = 0; }
     else if (!document.hidden && !ren.raf) { ren.last = 0; ren.raf = requestAnimationFrame(ren.frame); }
+  }
+  // Re-sizing the canvas clears it. Paused, nothing would draw the bars' plasma
+  // again until the sheet closes: draw one frame.
+  function repaintPaused() {
+    if (!paused || document.hidden) return;
+    ren.frame(performance.now());
+    cancelAnimationFrame(ren.raf);
+    ren.raf = 0;
   }
   function syncPause() {
     setPaused([...root.querySelectorAll('.os-win.os-sheet')].some((el) => el.style.display !== 'none'));
@@ -514,6 +549,7 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     if (stopped) return;
     reconfigure();
     syncWindows();
+    repaintPaused();
     readAt = -1e9;
   });
   mobileMq.addEventListener('change', onLayoutMq);
@@ -527,6 +563,8 @@ export async function initPlasma(root, { wallpaper, store } = {}) {
     if (stopped) return;
     stopped = true;
     mobileMq.removeEventListener('change', onLayoutMq);
+    window.removeEventListener('resize', onResize);
+    if (cardSize) cardSize.disconnect();
     for (const m of prefMqs) m.removeEventListener('change', onPref);
     document.removeEventListener('visibilitychange', onVisible);
     document.removeEventListener('echoos:theme', reconfigure);
